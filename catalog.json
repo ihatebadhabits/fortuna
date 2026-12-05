@@ -1,0 +1,22 @@
+{
+  "title": "DeepSeek Games",
+  "subtitle": "каталог игр",
+  "games": [
+    {
+      "slug": "fortuna",
+      "title": "Фортуна",
+      "tagline": "Колесо фортуны",
+      "description": "12 секторов, три ставки, джекпот ×25. Игровые монеты, без денег.",
+      "emoji": "🎡",
+      "accent": "#f6c95c",
+      "status": "live",
+      "href": "./games/fortuna/"
+    }
+  ],
+  "soon": [
+    {
+      "title": "Следующая игра",
+      "description": "Каталог готов: новая игра — это папка в app/games и строка в этом файле."
+    }
+  ]
+}
