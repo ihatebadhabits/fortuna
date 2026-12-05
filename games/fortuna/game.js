@@ -8,6 +8,19 @@
  *   • Fx     — частицы: фоновая «золотая пыль», конфетти, монеты, ударная волна
  *   • Wheel  — отрисовка колеса на canvas
  *   • Game   — логика ставки, выбора сектора, анимации вращения
+ *
+ * Производительность (важно для iOS WebView в Telegram):
+ *   • колесо рисуется в битмап ОДИН раз и вращается CSS-трансформом: кадры
+ *     анимации делает компоновщик, а не главный поток;
+ *   • частицы — заранее испечённые спрайты (drawImage), без createRadialGradient
+ *     на каждый кадр: именно градиенты и теневые blur'ы роняли FPS;
+ *   • DPR холстов ограничен двумя: на 3× экране iPhone это в 2,25 раза меньше
+ *     пикселей без заметной разницы;
+ *   • звук планируется по AudioContext.currentTime, а не setTimeout — иначе под
+ *     нагрузкой ноты «плывут» и кажутся лагающими;
+ *   • полноэкранные CSS-фильтры (blur, drop-shadow, mix-blend-mode) убраны:
+ *     iOS не композирует такие слои дёшево и рисует их тайлами — отсюда
+ *     «половина страницы не прогружается».
  */
 
 /* ─────────────────────────────── данные ──────────────────────────────── */
@@ -57,6 +70,63 @@ const easeOutQuint = (t) => 1 - Math.pow(1 - t, 5);
 const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
 const fmt = (n) => Math.round(n).toLocaleString('ru-RU').replace(/\u00A0/g, ' ');
 
+/** Маленький offscreen-canvas: спрайт рисуется один раз и потом только копируется. */
+function makeSprite(size, paint) {
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  try { paint(canvas.getContext('2d'), size); } catch { /* нет 2d — обойдёмся без спрайта */ }
+  return canvas;
+}
+
+/* ────────────────────────────── качество ─────────────────────────────── */
+
+/**
+ * Бюджет эффектов. Дешёвый режим включается сам (после серии медленных кадров),
+ * при `prefers-reduced-motion` и вручную через `?fx=low`; `?fx=high` отключает
+ * автоснижение — удобно для скриншотов.
+ */
+const QUALITY = {
+  dprCap: 2,
+  dust: 22,
+  dustLite: 10,
+  confetti: 70,
+  confettiJackpot: 110,
+  confettiLite: 40,
+  confettiJackpotLite: 60,
+  slowFrameMs: 28,
+  degradeAfter: 40,
+};
+
+const fxMode = (() => {
+  try { return new URLSearchParams(location.search).get('fx') || 'auto'; } catch { return 'auto'; }
+})();
+
+const Perf = {
+  lite: false,
+  locked: fxMode === 'high',
+
+  downgrade() {
+    if (this.lite) return;
+    this.lite = true;
+    try { document.body.classList.add('lowfx'); } catch { /* нет body */ }
+    // Уже созданные эффекты тоже урезаем: иначе пыль останется в прежнем объёме.
+    try { Fx?.applyBudget?.(); } catch { /* Fx ещё не поднялся */ }
+  },
+
+  init() {
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false;
+    if (fxMode === 'low' || reduced) this.downgrade();
+  },
+
+  dustCount() { return this.lite ? QUALITY.dustLite : QUALITY.dust; },
+
+  confettiCount(jackpot) {
+    if (this.lite) return jackpot ? QUALITY.confettiJackpotLite : QUALITY.confettiLite;
+    return jackpot ? QUALITY.confettiJackpot : QUALITY.confetti;
+  },
+};
+
 /* ─────────────────────────────— Telegram ────────────────────────────── */
 
 const tg = (() => {
@@ -75,6 +145,27 @@ const haptic = {
   lose() { try { tg?.HapticFeedback?.notificationOccurred('error'); } catch { /* noop */ } },
 };
 
+/**
+ * Высота приложения берётся у Telegram: в iOS-клиенте `100dvh` больше видимой
+ * области (шапка и нижняя панель клиента), из-за чего нижняя часть игры
+ * уезжала за экран — выглядело как «не прогрузилось».
+ */
+function applyTelegramViewport() {
+  if (!tg) return;
+  const root = document.documentElement;
+  const height = Number(tg.viewportStableHeight || tg.viewportHeight || 0);
+  if (height > 0) root.style.setProperty('--app-h', `${height}px`);
+  const content = tg.contentSafeAreaInset;
+  const safe = tg.safeAreaInset;
+  if (content) {
+    if (typeof content.top === 'number') root.style.setProperty('--safe-top', `${content.top}px`);
+    if (typeof content.bottom === 'number') root.style.setProperty('--safe-bottom', `${content.bottom}px`);
+  }
+  if (safe && typeof safe.top === 'number') {
+    root.style.setProperty('--safe-top', `${Math.max(Number(content?.top ?? 0), safe.top)}px`);
+  }
+}
+
 function initTelegram() {
   if (!tg) return;
   try {
@@ -84,7 +175,7 @@ function initTelegram() {
     if (tg.setBackgroundColor) tg.setBackgroundColor('#06040a');
     if (tg.disableVerticalSwipes) tg.disableVerticalSwipes();
     if (tg.enableClosingConfirmation) tg.enableClosingConfirmation();
-    document.documentElement.style.setProperty('--safe-top', `${tg.contentSafeAreaInset?.top ?? 0}px`);
+    applyTelegramViewport();
   } catch { /* старые клиенты */ }
 }
 
@@ -139,12 +230,13 @@ const Sound = {
   ctx: null,
   master: null,
   enabled: true,
+  _lastTick: 0,
 
   init() {
     if (this.ctx) return;
     const Ctx = window.AudioContext || window.webkitAudioContext;
     if (!Ctx) return;
-    this.ctx = new Ctx();
+    try { this.ctx = new Ctx({ latencyHint: 'interactive' }); } catch { this.ctx = new Ctx(); }
     this.master = this.ctx.createGain();
     this.master.gain.value = 0.32;
     this.master.connect(this.ctx.destination);
@@ -155,17 +247,16 @@ const Sound = {
     if (this.ctx?.state === 'suspended') this.ctx.resume().catch(() => {});
   },
 
-  blip(freq, duration = 0.045, type = 'square', gain = 0.35) {
-    if (!this.enabled) return;
-    this.init();
-    if (!this.ctx) return;
-    const t = this.ctx.currentTime;
+  /** Нота с точным временем старта: setTimeout под нагрузкой давал «плывущий» звук. */
+  voice(freq, when, duration = 0.045, type = 'square', gain = 0.35) {
+    if (!this.enabled || !this.ctx) return;
+    const t = Math.max(when, this.ctx.currentTime);
     const osc = this.ctx.createOscillator();
     const env = this.ctx.createGain();
     osc.type = type;
     osc.frequency.setValueAtTime(freq, t);
     osc.frequency.exponentialRampToValueAtTime(Math.max(60, freq * 0.72), t + duration);
-    env.gain.setValueAtTime(0, t);
+    env.gain.setValueAtTime(0.0001, t);
     env.gain.linearRampToValueAtTime(gain, t + 0.006);
     env.gain.exponentialRampToValueAtTime(0.0001, t + duration);
     osc.connect(env).connect(this.master);
@@ -173,14 +264,32 @@ const Sound = {
     osc.stop(t + duration + 0.02);
   },
 
+  blip(freq, duration = 0.045, type = 'square', gain = 0.35) {
+    if (!this.enabled) return;
+    this.init();
+    if (!this.ctx) return;
+    this.voice(freq, this.ctx.currentTime, duration, type, gain);
+  },
+
   tick(progress) {
     // Чем ближе к остановке, тем реже (и выше) тики.
+    if (!this.enabled) return;
+    this.init();
+    if (!this.ctx) return;
+    // Ограничение частоты: на быстром участке колесо пересекает сектор чаще,
+    // чем 30 раз в секунду, и лишние ноты только грузят аудиопоток.
+    if (this.ctx.currentTime - this._lastTick < 0.034) return;
+    this._lastTick = this.ctx.currentTime;
     this.blip(1500 + rand(-90, 90) - progress * 300, 0.035, 'square', 0.16);
   },
 
   spinStart() {
-    this.blip(180, 0.28, 'sawtooth', 0.22);
-    setTimeout(() => this.blip(260, 0.22, 'sawtooth', 0.16), 70);
+    if (!this.enabled) return;
+    this.init();
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.voice(180, t, 0.28, 'sawtooth', 0.22);
+    this.voice(260, t + 0.07, 0.22, 'sawtooth', 0.16);
   },
 
   win(tier) {
@@ -188,21 +297,27 @@ const Sound = {
     this.init();
     if (!this.ctx) return;
     const notes = tier >= 3 ? [523.25, 659.25, 783.99, 1046.5, 1318.5] : [523.25, 659.25, 783.99];
-    notes.forEach((freq, i) => {
-      setTimeout(() => this.blip(freq, 0.22, 'triangle', 0.3), i * 70);
-    });
+    const t = this.ctx.currentTime + 0.01;
+    notes.forEach((freq, i) => this.voice(freq, t + i * 0.07, 0.22, 'triangle', 0.3));
   },
 
   lose() {
-    this.blip(160, 0.22, 'sawtooth', 0.2);
-    setTimeout(() => this.blip(110, 0.3, 'sine', 0.22), 90);
+    if (!this.enabled) return;
+    this.init();
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.voice(160, t, 0.22, 'sawtooth', 0.2);
+    this.voice(110, t + 0.09, 0.3, 'sine', 0.22);
   },
 
   jackpot() {
     if (!this.enabled) return;
+    this.init();
+    if (!this.ctx) return;
     const seq = [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98, 2093];
-    seq.forEach((freq, i) => setTimeout(() => this.blip(freq, 0.3, 'triangle', 0.32), i * 60));
-    setTimeout(() => this.blip(261.63, 0.9, 'sine', 0.25), 420);
+    const t = this.ctx.currentTime + 0.01;
+    seq.forEach((freq, i) => this.voice(freq, t + i * 0.06, 0.3, 'triangle', 0.32));
+    this.voice(261.63, t + 0.42, 0.9, 'sine', 0.25);
   },
 };
 
@@ -219,27 +334,73 @@ const Fx = {
   parts: [],
   waves: [],
   last: 0,
+  raf: 0,
+  slow: 0,
   reduced: false,
+  dustSprite: null,
+  coinSprite: null,
+  bound: null,
 
   init() {
     this.canvas = $('fx');
     this.ctx = this.canvas.getContext('2d');
     this.reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false;
+
+    // Пылинка: мягкое золотое пятно. 64 px хватает на любой размер на экране.
+    this.dustSprite = makeSprite(64, (g, size) => {
+      const r = size / 2;
+      const gr = g.createRadialGradient(r, r, 0, r, r, r);
+      gr.addColorStop(0, 'rgba(255, 236, 186, 1)');
+      gr.addColorStop(0.4, 'rgba(255, 220, 140, 0.55)');
+      gr.addColorStop(1, 'rgba(255, 200, 90, 0)');
+      g.fillStyle = gr;
+      g.fillRect(0, 0, size, size);
+    });
+
+    // Монета: одним спрайтом рисуются все «деньги» в конфетти.
+    this.coinSprite = makeSprite(64, (g, size) => {
+      const c = size / 2;
+      const r = c - 2;
+      const gr = g.createRadialGradient(c - r * 0.35, c - r * 0.4, r * 0.1, c, c, r);
+      gr.addColorStop(0, '#fff8dd');
+      gr.addColorStop(0.5, '#f6c95c');
+      gr.addColorStop(1, '#a8752a');
+      g.fillStyle = gr;
+      g.beginPath();
+      g.arc(c, c, r, 0, TAU);
+      g.fill();
+      g.strokeStyle = 'rgba(90, 58, 14, 0.7)';
+      g.lineWidth = 1.6;
+      g.stroke();
+    });
+
     this.resize();
-    window.addEventListener('resize', () => this.resize());
-    const count = this.reduced ? 14 : 42;
-    this.dust = Array.from({ length: count }, () => this.spawnDust(true));
-    requestAnimationFrame((t) => this.loop(t));
+    window.addEventListener('resize', () => this.resize(), { passive: true });
+
+    this.dust = Array.from({ length: Perf.dustCount() }, () => this.spawnDust(true));
+    this.bound = (t) => this.loop(t);
+    document.addEventListener('visibilitychange', () => this.wake(), { passive: true });
+    this.raf = requestAnimationFrame(this.bound);
+  },
+
+  /** iOS и Telegram сворачивают WebView — там нечего рисовать и греть батарею. */
+  wake() {
+    if (document.hidden) {
+      cancelAnimationFrame(this.raf);
+      this.raf = 0;
+      this.last = 0;
+      return;
+    }
+    this.last = 0;
+    if (!this.raf) this.raf = requestAnimationFrame(this.bound);
   },
 
   resize() {
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.dpr = Math.min(window.devicePixelRatio || 1, QUALITY.dprCap);
     this.w = window.innerWidth;
     this.h = window.innerHeight;
     this.canvas.width = Math.floor(this.w * this.dpr);
     this.canvas.height = Math.floor(this.h * this.dpr);
-    this.canvas.style.width = `${this.w}px`;
-    this.canvas.style.height = `${this.h}px`;
     this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
   },
 
@@ -259,7 +420,7 @@ const Fx = {
   /** Взрыв конфетти из точки (x, y) в CSS-пикселях. */
   burst(x, y, intensity = 1, jackpot = false) {
     if (this.reduced) return;
-    const count = Math.round((jackpot ? 190 : 110) * intensity);
+    const count = Math.round(Perf.confettiCount(jackpot) * intensity);
     for (let i = 0; i < count; i++) {
       const angle = rand(-Math.PI * 0.92, -Math.PI * 0.08);
       const speed = rand(4.5, 15) * (jackpot ? 1.25 : 1);
@@ -280,30 +441,60 @@ const Fx = {
         sparkle: Math.random() < 0.3,
       });
     }
+    // Потолок: два джекпота подряд не должны копить тысячи частиц.
+    const cap = Perf.lite ? 140 : 260;
+    if (this.parts.length > cap) this.parts.splice(0, this.parts.length - cap);
     this.waves.push({ x, y, r: 10, life: 1 });
   },
 
+  /** Пересобрать бюджет частиц после смены режима качества. */
+  applyBudget() {
+    const want = Perf.dustCount();
+    if (this.dust.length > want) this.dust.length = want;
+    const cap = Perf.lite ? 140 : 260;
+    if (this.parts.length > cap) this.parts.splice(0, this.parts.length - cap);
+  },
+
+  /** Адаптивное качество: серия тяжёлых кадров — урезаем эффекты один раз. */
+  watch(ms) {
+    if (Perf.lite || Perf.locked) return;
+    if (ms > QUALITY.slowFrameMs) this.slow += 1;
+    else this.slow = Math.max(0, this.slow - 2);
+    if (this.slow > QUALITY.degradeAfter) Perf.downgrade();
+  },
+
   loop(t) {
-    const dt = Math.min(2.6, (t - this.last) / 16.67 || 1);
+    this.raf = 0;
+    if (document.hidden) { this.last = 0; return; }
+    // Дешёвый режим: пыль перерисовываем ~30 раз в секунду вместо 60.
+    // На слабых Android это заметная экономия батареи, на глаз не отличить.
+    if (Perf.lite && t - (this.drawnAt || 0) < 30) {
+      this.raf = requestAnimationFrame(this.bound);
+      return;
+    }
+    this.drawnAt = t;
+    const ms = this.last ? t - this.last : 16.7;
+    this.watch(ms);
+    const dt = Math.min(2.6, ms / 16.67 || 1);
     this.last = t;
+
     const { ctx, w, h } = this;
     ctx.clearRect(0, 0, w, h);
 
     // пыль
-    ctx.globalCompositeOperation = 'lighter';
-    for (const p of this.dust) {
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      p.tw += p.tws * dt;
-      if (p.y < -10 || p.x < -10 || p.x > w + 10) Object.assign(p, this.spawnDust());
-      const alpha = p.a * (0.55 + 0.45 * Math.sin(p.tw));
-      const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r * 5);
-      g.addColorStop(0, `rgba(255, 232, 170, ${alpha})`);
-      g.addColorStop(1, 'rgba(255, 200, 90, 0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.r * 5, 0, TAU);
-      ctx.fill();
+    if (this.dust.length) {
+      ctx.globalCompositeOperation = 'lighter';
+      const sprite = this.dustSprite;
+      for (const p of this.dust) {
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.tw += p.tws * dt;
+        if (p.y < -14 || p.x < -14 || p.x > w + 14) Object.assign(p, this.spawnDust());
+        ctx.globalAlpha = clamp(p.a * (0.55 + 0.45 * Math.sin(p.tw)), 0, 1);
+        const size = p.r * 10;
+        ctx.drawImage(sprite, p.x - size / 2, p.y - size / 2, size, size);
+      }
+      ctx.globalAlpha = 1;
     }
 
     // ударные волны
@@ -320,6 +511,7 @@ const Fx = {
     }
 
     // конфетти
+    const coin = this.coinSprite;
     for (let i = this.parts.length - 1; i >= 0; i--) {
       const p = this.parts[i];
       p.vy += p.g * dt;
@@ -336,14 +528,9 @@ const Fx = {
       ctx.rotate(p.rot);
       ctx.globalAlpha = clamp(p.life, 0, 1);
       if (p.kind === 'coin') {
-        const g = ctx.createRadialGradient(-p.size * 0.3, -p.size * 0.3, 0, 0, 0, p.size);
-        g.addColorStop(0, '#fff8dd');
-        g.addColorStop(0.5, '#f6c95c');
-        g.addColorStop(1, '#a8752a');
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.ellipse(0, 0, p.size, p.size * Math.abs(Math.cos(p.rot)) * 0.9 + p.size * 0.1, 0, 0, TAU);
-        ctx.fill();
+        // Вращение монеты — сплющивание спрайта, а не новый градиент.
+        const squash = Math.abs(Math.cos(p.rot)) * 0.9 + 0.1;
+        ctx.drawImage(coin, -p.size, -p.size * squash, p.size * 2, p.size * 2 * squash);
       } else {
         ctx.fillStyle = `hsl(${p.hue} 92% ${p.sparkle ? 82 : 62}%)`;
         ctx.fillRect(-p.size / 2, -p.size / 6, p.size, p.size / 3);
@@ -358,49 +545,56 @@ const Fx = {
 
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
-    requestAnimationFrame((tt) => this.loop(tt));
+    this.raf = requestAnimationFrame(this.bound);
   },
 };
 
 /* ─────────────────────────────── Wheel ──────────────────────────────── */
 
+/**
+ * Колесо рисуется в canvas ОДИН раз (draw), а крутится CSS-трансформом на
+ * обёртке .wheel-disc. Поэтому во время спина главный поток свободен: нет ни
+ * одного вызова canvas-отрисовки на кадр.
+ */
 const Wheel = {
   canvas: null,
   ctx: null,
-  size: 760,
-  R: 330,
+  disc: null,
+  px: 0,
   rot: -0.6,
-  dpr: 1,
-  highlightIndex: -1,
-  highlightUntil: 0,
+  highlight: -1,
 
   init() {
     this.canvas = $('wheel');
     this.ctx = this.canvas.getContext('2d');
+    this.disc = $('wheelDisc');
     this.resize();
-    window.addEventListener('resize', () => this.resize());
-    this.draw();
-  },
-
-  /** Подсвечивает сектор на пару секунд — «вот он, твой выигрыш». */
-  highlight(index, ms = 1300) {
-    this.highlightIndex = index;
-    this.highlightUntil = performance.now() + ms;
-    const step = () => {
-      this.draw();
-      if (performance.now() < this.highlightUntil) requestAnimationFrame(step);
-      else { this.highlightIndex = -1; this.draw(); }
-    };
-    requestAnimationFrame(step);
+    this.setRot(this.rot);
   },
 
   resize() {
-    const rect = this.canvas.getBoundingClientRect();
-    const px = Math.max(220, rect.width || 320);
-    this.dpr = Math.min(window.devicePixelRatio || 1, 3);
-    this.canvas.width = Math.round(px * this.dpr);
-    this.canvas.height = Math.round(px * this.dpr);
-    this.draw();
+    // clientWidth, а не getBoundingClientRect: диск повёрнут CSS-трансформом,
+    // и rect вернул бы bounding box повёрнутого квадрата (до 1.4× больше).
+    const raw = this.canvas.clientWidth || this.canvas.offsetWidth || this.disc?.clientWidth || 320;
+    const cssPx = Math.max(220, raw);
+    const dpr = Math.min(window.devicePixelRatio || 1, QUALITY.dprCap);
+    const px = Math.round(cssPx * dpr);
+    if (px === this.px && this.canvas.width === px) return;
+    this.px = px;
+    this.canvas.width = px;
+    this.canvas.height = px;
+    this.draw(this.highlight);
+  },
+
+  setRot(rad) {
+    this.rot = rad;
+    if (this.disc) this.disc.style.transform = `rotate(${rad}rad)`;
+  },
+
+  /** Подсветка «выпавшего» сектора: вплавлена в битмап, живёт до нового спина. */
+  highlightSector(index) {
+    this.highlight = index;
+    this.draw(index);
   },
 
   /** Сектор, который сейчас под указателем (указатель сверху). */
@@ -409,17 +603,46 @@ const Wheel = {
     return Math.floor(local / SECTOR_ANGLE) % SECTORS.length;
   },
 
-  draw() {
+  /**
+   * Полная отрисовка колеса в битмап. `highlight` — индекс подсвеченного
+   * сектора в локальных координатах колеса (диск повернёт CSS).
+   */
+  draw(highlight = -1) {
     const ctx = this.ctx;
     if (!ctx) return;
-    const now = performance.now();
     const S = this.canvas.width;
+    if (!S) return;
+    // База (колесо без подсветки) рисуется один раз на размер: иначе
+    // подсветка выигрыша стоила бы полной перерисовки на десятки мс и
+    // подвешивала кадр ровно в момент остановки колеса.
+    if (!this.base || this.base.width !== S) {
+      this.base = document.createElement('canvas');
+      this.base.width = S;
+      this.base.height = S;
+      this.paintBase(this.base.getContext('2d'), S);
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, S, S);
+    ctx.drawImage(this.base, 0, 0);
+    if (highlight >= 0 && highlight < SECTORS.length) this.paintHighlight(highlight, S);
+  },
+
+  /** Всё статичное колесо — один раз в отдельный canvas. */
+  paintBase(ctx, S) {
     const k = S / 760;
     const cx = S / 2;
     const cy = S / 2;
     const R = 330 * k;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, S, S);
+
+    // Мягкая тень вокруг диска — раньше это был CSS drop-shadow на canvas,
+    // который iOS пересчитывал на каждом кадре вращения.
+    const shade = ctx.createRadialGradient(cx, cy, R * 0.98, cx, cy, R * 1.17);
+    shade.addColorStop(0, 'rgba(0, 0, 0, 0.55)');
+    shade.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = shade;
+    ctx.beginPath();
+    ctx.arc(cx, cy, R * 1.17, 0, TAU);
+    ctx.fill();
 
     // внешнее тёмное кольцо
     ctx.beginPath();
@@ -431,7 +654,7 @@ const Wheel = {
     for (let i = 0; i < SECTORS.length; i++) {
       const s = SECTORS[i];
       const tone = TONES[s.tone];
-      const a0 = i * SECTOR_ANGLE + this.rot;
+      const a0 = i * SECTOR_ANGLE;
       const a1 = a0 + SECTOR_ANGLE;
 
       const g = ctx.createRadialGradient(cx, cy, R * 0.18, cx, cy, R);
@@ -453,24 +676,6 @@ const Wheel = {
         ctx.fillStyle = gg;
         ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
         ctx.restore();
-      }
-
-      // Подсветка «выпавшего» сектора — короткая золотая вспышка.
-      if (i === this.highlightIndex) {
-        const left = this.highlightUntil - performance.now();
-        const alpha = clamp(left / 1300, 0, 1);
-        if (alpha > 0) {
-          ctx.save();
-          ctx.clip();
-          const pulse = 0.35 + 0.35 * Math.sin(now * 0.012);
-          const hg = ctx.createRadialGradient(cx, cy, R * 0.15, cx, cy, R);
-          hg.addColorStop(0, `rgba(255, 246, 216, ${alpha * 0.10})`);
-          hg.addColorStop(0.65, `rgba(255, 226, 150, ${alpha * (0.22 + pulse * 0.2)})`);
-          hg.addColorStop(1, `rgba(246, 201, 92, ${alpha * 0.5})`);
-          ctx.fillStyle = hg;
-          ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
-          ctx.restore();
-        }
       }
 
       // разделитель
@@ -521,7 +726,7 @@ const Wheel = {
 
     // заклёпки на ободе
     for (let i = 0; i < SECTORS.length; i++) {
-      const a = i * SECTOR_ANGLE + this.rot;
+      const a = i * SECTOR_ANGLE;
       const px = cx + Math.cos(a) * (R + 7 * k);
       const py = cy + Math.sin(a) * (R + 7 * k);
       const pg = ctx.createRadialGradient(px - 2 * k, py - 2 * k, 0, px, py, 6 * k);
@@ -566,6 +771,29 @@ const Wheel = {
     ctx.textBaseline = 'middle';
     ctx.fillStyle = crown;
     ctx.fillText('♛', cx, cy + hubR * 0.04);
+  },
+
+  /** Подсветка выигравшего сектора поверх базы: один градиент, без перерисовки. */
+  paintHighlight(highlight, S) {
+    const ctx = this.ctx;
+    const k = S / 760;
+    const cx = S / 2;
+    const cy = S / 2;
+    const R = 330 * k;
+    const a0 = highlight * SECTOR_ANGLE;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, R, a0, a0 + SECTOR_ANGLE);
+    ctx.closePath();
+    ctx.clip();
+    const hg = ctx.createRadialGradient(cx, cy, R * 0.15, cx, cy, R);
+    hg.addColorStop(0, 'rgba(255, 246, 216, 0.10)');
+    hg.addColorStop(0.65, 'rgba(255, 226, 150, 0.42)');
+    hg.addColorStop(1, 'rgba(246, 201, 92, 0.55)');
+    ctx.fillStyle = hg;
+    ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
+    ctx.restore();
   },
 };
 
@@ -613,12 +841,15 @@ const Game = {
   lastPointerSector: -1,
   balanceView: START_BALANCE,
   balanceAnim: 0,
+  _kickAt: 0,
 
   init() {
     Store.load();
     this.stake = clamp(Store.state.stake, STAKES[0], STAKES[STAKES.length - 1]);
     Sound.enabled = Store.state.sound !== false;
     this.balanceView = Store.state.balance;
+
+    $('soundIcon').textContent = Sound.enabled ? '🔊' : '🔇';
 
     this.renderStakes();
     this.renderWallet(true);
@@ -782,6 +1013,23 @@ const Game = {
     return SECTORS.length - 1;
   },
 
+  /** Тик на границе сектора + микро-подскок колеса. */
+  onSectorChange(progress) {
+    this.lastPointerSector = Wheel.sectorAtPointer();
+    Sound.tick(progress);
+    const now = performance.now();
+    if (now - this._kickAt < 100) return;
+    this._kickAt = now;
+    const holder = $('wheelHolder');
+    if (!holder || Perf.lite || typeof holder.animate !== 'function') return;
+    // WAAPI живёт на компоновщике: в отличие от inline-style + offsetWidth,
+    // не вызывает пересчёт макета посреди анимации.
+    holder.animate(
+      [{ transform: 'scale(1.012)' }, { transform: 'scale(1)' }],
+      { duration: 90, easing: 'ease-out' },
+    );
+  },
+
   async spin() {
     if (this.spinning) return;
     if (Store.state.balance < this.stake) {
@@ -805,6 +1053,9 @@ const Game = {
     const index = this.pickSector();
     const target = SECTORS[index];
 
+    // Снимаем подсветку прошлого спина — одна перерисовка битмапа.
+    if (Wheel.highlight >= 0) Wheel.highlightSector(-1);
+
     // Угол, при котором центр сектора смотрит вверх, с дрожанием внутри сектора.
     const jitter = rand(-0.38, 0.38) * SECTOR_ANGLE;
     const desired = mod(-Math.PI / 2 - (index + 0.5) * SECTOR_ANGLE + jitter, TAU);
@@ -813,32 +1064,51 @@ const Game = {
     const delta = mod(desired - current, TAU) + turns * TAU;
 
     const duration = rand(4600, 5800);
-    const startRot = Wheel.rot;
-    const startTime = performance.now();
+    const from = Wheel.rot;
+    const to = from + delta;
+
+    // Само вращение — CSS-анимация на компоновщике: плавность не зависит от
+    // того, занят ли главный поток тиками и конфетти.
+    const anim = Wheel.disc?.animate
+      ? Wheel.disc.animate(
+        [{ transform: `rotate(${from}rad)` }, { transform: `rotate(${to}rad)` }],
+        { duration, easing: 'cubic-bezier(0.16, 0.86, 0.3, 1)', fill: 'forwards' },
+      )
+      : null;
+
     this.lastPointerSector = Wheel.sectorAtPointer();
 
     await new Promise((resolve) => {
-      const frame = (now) => {
-        const t = clamp((now - startTime) / duration, 0, 1);
-        Wheel.rot = startRot + delta * easeOutQuint(t);
-        Wheel.draw();
-
-        const sector = Wheel.sectorAtPointer();
-        if (sector !== this.lastPointerSector) {
-          this.lastPointerSector = sector;
-          Sound.tick(t);
-          const holder = $('wheelHolder');
-          holder.classList.remove('wheel-holder--kick');
-          void holder.offsetWidth;
-          holder.style.transform = 'scale(1.012)';
-          setTimeout(() => { holder.style.transform = ''; }, 60);
-        }
-
-        if (t < 1) requestAnimationFrame(frame);
-        else resolve();
+      if (!anim) {
+        // Запасной путь для старых WebView без WAAPI.
+        const startTime = performance.now();
+        const frame = (now) => {
+          const t = clamp((now - startTime) / duration, 0, 1);
+          Wheel.setRot(from + delta * easeOutQuint(t));
+          if (Wheel.sectorAtPointer() !== this.lastPointerSector) this.onSectorChange(t);
+          if (t < 1) requestAnimationFrame(frame);
+          else resolve();
+        };
+        requestAnimationFrame(frame);
+        return;
+      }
+      let done = false;
+      const finish = () => { if (!done) { done = true; resolve(); } };
+      anim.addEventListener('finish', finish, { once: true });
+      anim.addEventListener('cancel', finish, { once: true });
+      const tick = () => {
+        const t = clamp((anim.currentTime || 0) / duration, 0, 1);
+        Wheel.rot = from + delta * easeOutQuint(t);
+        if (Wheel.sectorAtPointer() !== this.lastPointerSector) this.onSectorChange(t);
+        if (!done) requestAnimationFrame(tick);
       };
-      requestAnimationFrame(frame);
+      requestAnimationFrame(tick);
     });
+
+    // Анимация закончилась — фиксируем точный угол и убираем WAAPI-эффект,
+    // иначе следующий спин начнётся с чужого transform.
+    Wheel.setRot(to);
+    try { anim?.cancel(); } catch { /* уже снята */ }
 
     this.spinning = false;
     this.settle(target);
@@ -847,7 +1117,8 @@ const Game = {
   settle(sector) {
     const win = Math.round(this.stake * sector.mult);
     const index = SECTORS.indexOf(sector);
-    if (index >= 0) Wheel.highlight(index);
+    // Подсветка вплавлена в битмап: одна перерисовка вместо 70 кадров пульсации.
+    if (index >= 0) Wheel.highlightSector(index);
     Store.state.history.unshift({ mult: sector.mult, ts: Date.now() });
     Store.state.history = Store.state.history.slice(0, 20);
     if (win > Store.state.best) Store.state.best = win;
@@ -893,7 +1164,7 @@ const Game = {
       }, 650);
       Sound.lose();
       haptic.lose();
-      holder.animate(
+      holder.animate?.(
         [{ transform: 'translateX(0)' }, { transform: 'translateX(-7px)' }, { transform: 'translateX(7px)' }, { transform: 'translateX(0)' }],
         { duration: 260, easing: 'ease-in-out' },
       );
@@ -915,17 +1186,19 @@ const Game = {
 
 // Отладочная ручка: удобно дергать состояние из консоли и из tools/devshot.mjs.
 if (typeof window !== 'undefined') {
-  window.__fortuna = { Game, Wheel, Store, Fx, Sound, SECTORS, Ticker };
+  window.__fortuna = { Game, Wheel, Fx, Sound, Store, Perf, SECTORS, Ticker, QUALITY };
 }
 
 function boot() {
+  Perf.init();
   initTelegram();
   Fx.init();
   Wheel.init();
   Game.init();
   Ticker.start();
-  if (tg?.viewportChanged) {
-    tg.onEvent?.('viewportChanged', () => {
+  if (tg?.onEvent) {
+    tg.onEvent('viewportChanged', () => {
+      applyTelegramViewport();
       Wheel.resize();
       Fx.resize();
     });
