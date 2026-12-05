@@ -122,6 +122,9 @@
         } catch (e) { /* уже некуда */ }
       }
       window.addEventListener('error', function (event) {
+        // Ошибки загрузки ресурсов (шрифт, картинка) приходят без message —
+        // это не поломка приложения, поэтому не пугаем ими пользователя.
+        if (!event.message && !event.error) return;
         var where = event.filename ? ' (' + String(event.filename).split('/').pop() + ':' + event.lineno + ')' : '';
         show('Ошибка: ' + (event.message || event.error) + where);
       }, true);
