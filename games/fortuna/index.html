@@ -44,7 +44,11 @@
       </div>
       <div class="wheel-holder" id="wheelHolder">
         <div class="wheel-halo" aria-hidden="true"></div>
-        <canvas id="wheel" width="760" height="760"></canvas>
+        <!-- Диск вращается CSS-трансформом на компоновщике: canvas рисуется
+             один раз, поэтому спин не зависит от загрузки главного потока. -->
+        <div class="wheel-disc" id="wheelDisc">
+          <canvas id="wheel" width="760" height="760"></canvas>
+        </div>
         <div class="pointer" id="pointer" aria-hidden="true">
           <svg viewBox="0 0 40 54" width="40" height="54">
             <defs>
