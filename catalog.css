@@ -1,0 +1,186 @@
+/* Каталог игр — общая витрина. Тёмное золото, как у самих игр, но без canvas:
+   страница лёгкая, чтобы открываться в Telegram мгновенно. */
+
+@font-face {
+  font-family: "Manrope";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("./fonts/manrope-cyrillic-700-normal.woff2") format("woff2");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: "Manrope";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("./fonts/manrope-latin-700-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Manrope";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./fonts/manrope-cyrillic-400-normal.woff2") format("woff2");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: "Cinzel";
+  font-style: normal;
+  font-weight: 900;
+  font-display: swap;
+  src: url("./fonts/cinzel-latin-900-normal.woff2") format("woff2");
+}
+
+:root {
+  --bg: #07050c;
+  --ink: #f4ecdc;
+  --muted: #9d93a6;
+  --gold: #f6c95c;
+  --gold-deep: #a8752a;
+  --line: rgba(246, 201, 92, .18);
+  --card: rgba(18, 12, 26, .82);
+  --radius: 18px;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+html, body {
+  margin: 0;
+  min-height: 100%;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: "Manrope", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-weight: 400;
+}
+
+body {
+  padding: calc(18px + env(safe-area-inset-top)) 16px calc(22px + env(safe-area-inset-bottom));
+  overflow-x: hidden;
+}
+
+/* ── фон: те же aurora и зерно, что у игры ── */
+.aurora { position: fixed; inset: 0; pointer-events: none; z-index: 0; }
+.aurora i {
+  position: absolute;
+  width: 62vmax;
+  height: 62vmax;
+  border-radius: 50%;
+  filter: blur(70px);
+  opacity: .34;
+  animation: drift 22s ease-in-out infinite alternate;
+}
+.aurora i:nth-child(1) { top: -28vmax; left: -18vmax; background: radial-gradient(circle, #7b3fe4, transparent 62%); }
+.aurora i:nth-child(2) { right: -26vmax; top: 6vmax; background: radial-gradient(circle, #f6c95c, transparent 60%); opacity: .16; animation-delay: -7s; }
+.aurora i:nth-child(3) { bottom: -30vmax; left: 4vmax; background: radial-gradient(circle, #2abd8b, transparent 62%); opacity: .12; animation-delay: -13s; }
+@keyframes drift { from { transform: translate3d(0, 0, 0) scale(1); } to { transform: translate3d(2vmax, -3vmax, 0) scale(1.12); } }
+
+.grain {
+  position: fixed; inset: 0; z-index: 0; pointer-events: none; opacity: .05;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='140' height='140'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/></filter><rect width='140' height='140' filter='url(%23n)' opacity='0.55'/></svg>");
+}
+
+/* ── каркас ── */
+.catalog { position: relative; z-index: 1; max-width: 520px; margin: 0 auto; }
+
+.catalog__head { margin: 8px 2px 22px; }
+
+.brand { display: flex; align-items: center; gap: 10px; }
+.brand__crown { font-size: 22px; line-height: 1; color: var(--gold); text-shadow: 0 0 18px rgba(246, 201, 92, .45); }
+.brand__text {
+  font-family: "Cinzel", Georgia, serif;
+  font-weight: 900;
+  font-size: clamp(22px, 7vw, 28px);
+  letter-spacing: .06em;
+  background: linear-gradient(180deg, #fff6d8, var(--gold) 46%, var(--gold-deep));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.catalog__sub { margin: 6px 0 0 34px; color: var(--muted); font-size: 13px; letter-spacing: .08em; text-transform: uppercase; }
+
+/* ── карточки игр ── */
+.games { display: grid; gap: 12px; }
+
+.game {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background:
+    radial-gradient(120% 140% at 100% 0%, rgba(246, 201, 92, .10), transparent 55%),
+    var(--card);
+  color: inherit;
+  text-decoration: none;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 246, 216, .06);
+  transition: transform .16s ease, border-color .16s ease, box-shadow .16s ease;
+  min-height: 84px;
+}
+.game:active { transform: scale(.985); }
+.game:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+
+.game__emoji {
+  display: grid;
+  place-items: center;
+  flex: 0 0 56px;
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  font-size: 28px;
+  background: radial-gradient(circle at 30% 25%, rgba(255, 246, 216, .18), rgba(10, 7, 16, .9));
+  border: 1px solid rgba(246, 201, 92, .28);
+  box-shadow: inset 0 0 18px rgba(246, 201, 92, .12);
+}
+
+.game__body { display: grid; gap: 4px; min-width: 0; flex: 1 1 auto; }
+.game__title { font-size: 17px; letter-spacing: .01em; }
+.game__tagline { color: var(--gold); font-size: 12.5px; letter-spacing: .05em; text-transform: uppercase; }
+.game__desc { color: var(--muted); font-size: 13px; line-height: 1.45; }
+
+.game__go {
+  flex: 0 0 auto;
+  color: var(--gold);
+  font-size: 20px;
+  opacity: .8;
+}
+
+/* Игра, которую ещё не сделали: карточка не кликается и не обещает больше,
+   чем есть. */
+.game--soon {
+  border-style: dashed;
+  border-color: rgba(157, 147, 166, .28);
+  background: rgba(18, 12, 26, .55);
+  box-shadow: none;
+  cursor: default;
+}
+.game--soon .game__emoji { border-color: rgba(157, 147, 166, .3); box-shadow: none; filter: grayscale(.5); }
+.game--soon .game__title { color: var(--muted); }
+.game--soon .game__tagline { color: rgba(157, 147, 166, .75); }
+
+.game--skeleton { opacity: .98; }
+
+.catalog__note {
+  margin: 22px 4px 0;
+  color: rgba(157, 147, 166, .8);
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+/* Каталог открывается в Telegram, где окно бывает низким: убираем лишний
+   вертикальный воздух, чтобы карточки не уезжали под низ. */
+@media (max-height: 620px) {
+  .catalog__head { margin-bottom: 14px; }
+  .game { padding: 12px; min-height: 72px; }
+  .game__emoji { flex-basis: 46px; width: 46px; height: 46px; font-size: 23px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aurora i { animation: none; }
+  .game { transition: none; }
+}
