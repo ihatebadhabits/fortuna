@@ -107,6 +107,11 @@
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 
+html { -webkit-text-size-adjust: 100%; }
+
+/* Даёт браузеру подсказку: кнопки — не для выделения и не для зума. */
+button { touch-action: manipulation; }
+
 html, body {
   height: 100%;
   margin: 0;
@@ -139,21 +144,28 @@ body {
   height: 100%;
   pointer-events: none;
   z-index: 1;
+  /* Отдельный слой компоновщика: перерисовка canvas не должна заставлять
+     браузер перерисовывать всю страницу (на iOS это и есть «лаги картинки»). */
+  transform: translateZ(0);
+  will-change: transform;
 }
 
+/* Свечение — чистыми радиальными градиентами, без filter: blur(70px).
+   Полноэкранный blur на iOS не кэшируется и рисуется тайлами: именно он
+   оставлял «непрогруженные» куски страницы и ронял FPS. */
 .aurora {
   position: fixed;
   inset: -20%;
   z-index: 0;
-  filter: blur(70px);
-  opacity: 0.55;
+  opacity: 0.5;
   pointer-events: none;
+  contain: paint;
+  transform: translateZ(0);
 }
 .aurora i {
   position: absolute;
   display: block;
   border-radius: 50%;
-  mix-blend-mode: screen;
 }
 .aurora i:nth-child(1) {
   width: 52vmax; height: 52vmax;
@@ -178,14 +190,17 @@ body {
 @keyframes drift-b { from { transform: translate3d(0, 0, 0) scale(1.05); } to { transform: translate3d(-7vmax, 6vmax, 0) scale(0.94); } }
 @keyframes drift-c { from { transform: translate3d(0, 0, 0) scale(0.96); } to { transform: translate3d(5vmax, -6vmax, 0) scale(1.1); } }
 
+/* Плёночное зерно. Раньше тут был mix-blend-mode: overlay — на iOS такой
+   бленд поверх всего экрана заставляет перерисовывать все слои; хватает
+   обычной прозрачности. */
 .grain {
   position: fixed;
   inset: 0;
   z-index: 2;
   pointer-events: none;
-  opacity: 0.05;
+  opacity: 0.035;
   background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='140' height='140'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/></filter><rect width='140' height='140' filter='url(%23n)' opacity='0.55'/></svg>");
-  mix-blend-mode: overlay;
+  contain: paint;
 }
 
 .vignette {
@@ -205,6 +220,9 @@ body {
   flex-direction: column;
   height: 100%;
   height: 100dvh;
+  /* В Telegram iOS видимая высота меньше 100dvh: клиент сообщает её сам
+     (viewportStableHeight), иначе низ игры уезжает за экран. */
+  height: var(--app-h, 100dvh);
   padding: calc(var(--safe-top) + 12px) 18px calc(var(--safe-bottom) + 12px);
   gap: 6px;
 }
@@ -358,8 +376,7 @@ body {
   position: absolute;
   inset: -14%;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(246, 201, 92, 0.30) 0%, rgba(246, 201, 92, 0.10) 42%, transparent 68%);
-  filter: blur(14px);
+  background: radial-gradient(circle, rgba(246, 201, 92, 0.34) 0%, rgba(246, 201, 92, 0.12) 42%, rgba(246, 201, 92, 0) 70%);
   animation: halo 4.6s ease-in-out infinite;
   pointer-events: none;
 }
@@ -368,11 +385,25 @@ body {
   50% { opacity: 0.95; transform: scale(1.04); }
 }
 
+/* Вращающаяся часть: один трансформ на компоновщике вместо перерисовки
+   canvas 60 раз в секунду. */
+.wheel-disc {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  will-change: transform;
+  backface-visibility: hidden;
+  transform: rotate(-0.6rad);
+}
+
 #wheel {
   width: 100%;
   height: 100%;
   display: block;
-  filter: drop-shadow(0 22px 40px rgba(0, 0, 0, 0.7));
+  /* Круглая область нажатия: диск повёрнут, и без скругления тапы по пустым
+     углам вокруг колеса (там, где подпись ставки) запускали спин. */
+  border-radius: 50%;
 }
 
 .pointer {
@@ -528,11 +559,12 @@ body {
   z-index: 1;
 }
 .spin:disabled .spin__glow { animation: none; opacity: 0; }
+/* Анимируем transform, а не left: left — это макет и перерисовка каждый кадр. */
 @keyframes sheen {
-  0% { left: -45%; opacity: 0; }
+  0% { transform: rotate(18deg) translateX(0); opacity: 0; }
   12% { opacity: 0.85; }
-  48% { left: 120%; opacity: 0; }
-  100% { left: 120%; opacity: 0; }
+  48% { transform: rotate(18deg) translateX(420%); opacity: 0; }
+  100% { transform: rotate(18deg) translateX(420%); opacity: 0; }
 }
 
 .history {
@@ -590,7 +622,8 @@ body {
   place-items: center;
   padding: 24px;
   background: rgba(4, 3, 8, 0.72);
-  backdrop-filter: blur(10px);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   animation: fade 0.3s ease;
 }
 .bonus[hidden] { display: none; }
@@ -687,6 +720,39 @@ body {
   .wheel-holder { width: min(52vw, 46vh, 420px); }
 }
 
+/* Старые WebView (iOS 14 и Android до Chrome 88) не знают aspect-ratio:
+   без явной высоты колесо схлопнулось бы в ноль — это ровно тот случай,
+   когда «половина игры не прогрузилась». Повторяем размеры высотой. */
+@supports not (aspect-ratio: 1 / 1) {
+  .wheel-holder { height: min(86vw, 44vh, 372px); }
+  @media (max-height: 720px) {
+    .wheel-holder { height: min(66vw, 34vh, 300px); }
+  }
+  @media (max-height: 620px) {
+    .wheel-holder { height: min(56vw, 30vh, 260px); }
+  }
+  @media (min-width: 520px) {
+    .wheel-holder { height: min(52vw, 46vh, 420px); }
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .aurora i, .spin__glow, .wheel-halo { animation: none; }
+}
+
+/* ── дешёвый режим ────────────────────────────────────────────────────── */
+
+/* Включается сам, когда кадры проседают (Perf в game.js), вручную через
+   ?fx=low и при prefers-reduced-motion. Убирает то, что iOS-WebView
+   композирует дороже всего: анимированные свечения, зерно, blur подложки. */
+body.lowfx .grain { display: none; }
+body.lowfx .aurora i { animation: none; }
+body.lowfx .wheel-halo { animation: none; opacity: 0.8; }
+body.lowfx .spin__glow { animation: none; opacity: 0; }
+body.lowfx .pointer { animation: none; }
+body.lowfx .ticker__spark { animation: none; }
+body.lowfx .bonus {
+  background: rgba(4, 3, 8, 0.92);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
