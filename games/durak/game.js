@@ -126,6 +126,8 @@ const App = {
       $('logsheet').hidden = false
     })
     $('logClose').addEventListener('click', () => { $('logsheet').hidden = true })
+    $('topBtn').addEventListener('click', () => this.openTop())
+    $('topClose').addEventListener('click', () => { $('topsheet').hidden = true })
     this.sound = localStorage.getItem('durak.sound') !== '0'
     Sound.enabled = this.sound
     $('soundIcon').textContent = this.sound ? '🔊' : '🔇'
@@ -649,6 +651,39 @@ const App = {
       list.append(li)
     }
     list.scrollTop = list.scrollHeight
+  },
+
+  /** Лидерборд: топ-10 по рейтингу с подсветкой своей строки. */
+  async openTop() {
+    const list = $('topList')
+    list.innerHTML = '<li>Загружаю…</li>'
+    $('topsheet').hidden = false
+    try {
+      const data = await this.api('stats')
+      this.stats = data.me
+      const rows = data.top ?? []
+      list.innerHTML = ''
+      if (rows.length === 0) {
+        list.innerHTML = '<li>Пока никто не играл</li>'
+        return
+      }
+      rows.forEach((row, index) => {
+        const li = document.createElement('li')
+        const name = row.name || `Игрок ${String(row.user_id ?? '').slice(-4)}`
+        li.innerHTML = `${index + 1}. <b>${this.escapeHtml(name)}</b> — ${row.rating} · ${row.wins}:${row.losses}`
+        if (String(row.user_id ?? '') === String(data.me?.userId ?? '')) li.classList.add('is-mine')
+        list.append(li)
+      })
+    } catch (error) {
+      list.innerHTML = ''
+      const li = document.createElement('li')
+      li.textContent = error.message
+      list.append(li)
+    }
+  },
+
+  escapeHtml(text) {
+    return String(text).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]))
   },
 
   /** «Взять» подтверждаем вторым нажатием: промахнуться легко, отменить нельзя. */

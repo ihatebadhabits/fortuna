@@ -22,6 +22,7 @@
         <span id="soundIcon">🔊</span>
       </button>
       <button class="hud__sound" id="logBtn" type="button" aria-label="История ходов">📜</button>
+      <button class="hud__sound" id="topBtn" type="button" aria-label="Лидерборд">🏆</button>
       <div class="hud__trump" id="trumpBox" title="Козырь">
         <span class="hud__trumpLabel">козырь</span>
         <span class="hud__trumpCard" id="trumpCard">—</span>
@@ -92,6 +93,16 @@
         <button class="logsheet__close" id="logClose" type="button" aria-label="Закрыть">✕</button>
       </div>
       <ol class="logsheet__list" id="logList"></ol>
+    </div>
+  </div>
+
+  <div class="logsheet" id="topsheet" hidden>
+    <div class="logsheet__card">
+      <div class="logsheet__head">
+        <span>Лидерборд</span>
+        <button class="logsheet__close" id="topClose" type="button" aria-label="Закрыть">✕</button>
+      </div>
+      <ol class="logsheet__list" id="topList"></ol>
     </div>
   </div>
 

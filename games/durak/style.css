@@ -521,6 +521,7 @@ body {
 }
 .logsheet__list li::marker { color: var(--gold-lo); }
 .logsheet__list b { color: var(--gold-hi); font-weight: 700; }
+.logsheet__list li.is-mine { color: var(--gold-hi); font-weight: 800; }
 
 .toast {
   position: fixed;
