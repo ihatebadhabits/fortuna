@@ -434,6 +434,13 @@ body {
   cursor: pointer;
 }
 .lobby__btn:active, .invite__btn:active { transform: scale(0.98); }
+.lobby__btn--ghost {
+  margin-top: 10px;
+  background: transparent;
+  border: 1px solid var(--line);
+  color: var(--text);
+  box-shadow: none;
+}
 .lobby__error { margin: 12px 0 0; min-height: 16px; font-size: 12px; color: #ff9aa8; }
 .invite__title { font-size: 15px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--text-dim); }
 .invite__code {

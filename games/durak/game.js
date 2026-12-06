@@ -116,6 +116,7 @@ const App = {
     }
 
     $('create').addEventListener('click', () => this.createRoom())
+    $('find').addEventListener('click', () => this.toggleFind())
     $('share').addEventListener('click', () => this.share())
     $('copy').addEventListener('click', () => this.copyLink())
     $('inviteClose').addEventListener('click', () => { $('invite').hidden = true })
@@ -180,6 +181,47 @@ const App = {
         : error.message
     } finally {
       $('create').disabled = false
+    }
+  },
+
+  /**
+   * Быстрый подбор: сервер сводит нас с игроком близкого рейтинга. Пока ждём —
+   * опрашиваем раз в 2 секунды; повторное нажатие отменяет поиск.
+   */
+  async toggleFind() {
+    if (!this.initData) {
+      $('lobbyError').textContent = 'Откройте игру из Telegram — без входа за стол не пустят.'
+      return
+    }
+    if (this.finding) {
+      this.finding = false
+      $('find').textContent = 'Найти соперника'
+      await this.api('cancel').catch(() => {})
+      return
+    }
+    this.finding = true
+    $('find').textContent = 'Ищу соперника… (нажмите, чтобы отменить)'
+    $('lobbyError').textContent = ''
+    while (this.finding) {
+      try {
+        const data = await this.api('find', { rating: this.stats?.rating ?? 1000 })
+        if (data.matched) {
+          this.finding = false
+          this.room = data.roomId
+          const url = new URL(location.href)
+          url.searchParams.set('room', this.room)
+          history.replaceState(null, '', url)
+          $('lobby').hidden = true
+          await this.joinRoom()
+          return
+        }
+      } catch (error) {
+        this.finding = false
+        $('lobbyError').textContent = error.message
+        $('find').textContent = 'Найти соперника'
+        return
+      }
+      await this.sleep(2000)
     }
   },
 
