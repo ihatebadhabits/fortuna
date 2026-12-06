@@ -137,6 +137,15 @@ const App = {
     $('replayClose').addEventListener('click', () => { $('replay').hidden = true })
     $('replayPrev').addEventListener('click', () => this.renderReplay(this.replayIndex - 1))
     $('replayNext').addEventListener('click', () => this.renderReplay(this.replayIndex + 1))
+
+    // Escape закрывает верхний открытый лист — привычно для клавиатуры.
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return
+      for (const id of ['logsheet', 'topsheet', 'replay', 'pass']) {
+        const sheet = $(id)
+        if (sheet && !sheet.hidden) { sheet.hidden = true; return }
+      }
+    })
     this.sound = localStorage.getItem('durak.sound') !== '0'
     Sound.enabled = this.sound
     $('soundIcon').textContent = this.sound ? '🔊' : '🔇'
@@ -221,6 +230,7 @@ const App = {
   showPass() {
     $('passTitle').textContent = `Ход игрока ${this.hotSeat + 1}`
     $('pass').hidden = false
+    $('passBtn').focus()
   },
 
   hidePass() {
@@ -598,6 +608,7 @@ const App = {
       const slotButton = document.createElement('button')
       slotButton.type = 'button'
       slotButton.className = 'pair__slot'
+      slotButton.setAttribute('aria-label', `Карта ${RANK_LABEL[slot.a.r]} ${SUITS[slot.a.s]}${slot.d ? ' — отбита' : defender ? ' — ваша цель' : ''}`)
       if (defender && !slot.d) {
         slotButton.classList.add('is-target')
         if (this.target === index) slotButton.classList.add('is-selected')

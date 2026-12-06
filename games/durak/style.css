@@ -46,6 +46,21 @@
 html { -webkit-text-size-adjust: 100%; }
 button { touch-action: manipulation; font-family: inherit; }
 
+/* Клавиатурный фокус виден всегда: играть можно и с внешней клавиатуры. */
+:focus-visible {
+  outline: 2px solid var(--gold-hi);
+  outline-offset: 2px;
+}
+.card:focus-visible { outline-offset: 3px; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
 html, body {
   height: 100%;
   margin: 0;
