@@ -73,6 +73,7 @@
         <button class="deck-btn" data-deck="52" type="button">52 карты</button>
       </div>
       <button class="lobby__btn lobby__btn--ghost" id="find" type="button">Найти соперника</button>
+      <button class="lobby__btn lobby__btn--ghost" id="hotseat" type="button">Вдвоём за одним телефоном</button>
       <p class="lobby__error" id="lobbyError" role="status"></p>
     </div>
   </div>
@@ -85,6 +86,14 @@
       <button class="invite__btn" id="share" type="button">Отправить в Telegram</button>
       <button class="invite__link" id="copy" type="button">Скопировать ссылку</button>
       <button class="invite__close" id="inviteClose" type="button">Продолжить без друга</button>
+    </div>
+  </div>
+
+  <div class="pass" id="pass" hidden>
+    <div class="pass__card">
+      <div class="pass__title" id="passTitle">Ход игрока 1</div>
+      <p class="pass__hint">Передайте телефон — карты второго игрока не показываются.</p>
+      <button class="pass__btn" id="passBtn" type="button">Готово</button>
     </div>
   </div>
 

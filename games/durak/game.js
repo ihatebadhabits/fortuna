@@ -10,7 +10,7 @@
  * секунды (для пошаговой игры этого достаточно).
  */
 
-import { viewHints, RANK_LABEL, SUITS, beats, sameCard } from './engine.js'
+import { viewHints, createGame, viewFor, applyAction, RuleError, RANK_LABEL, SUITS, beats, sameCard } from './engine.js'
 import { SUPABASE_URL, SUPABASE_ANON, GAME_BOT } from './config.js'
 
 const $ = (id) => document.getElementById(id)
@@ -88,6 +88,9 @@ const haptic = {
 
 const App = {
   room: '',
+  mode: 'online',
+  game: null,
+  hotSeat: 0,
   seat: 0,
   snapshot: null,
   initData: '',
@@ -117,6 +120,8 @@ const App = {
 
     $('create').addEventListener('click', () => this.createRoom())
     $('find').addEventListener('click', () => this.toggleFind())
+    $('hotseat').addEventListener('click', () => this.startHotseat())
+    $('passBtn').addEventListener('click', () => this.hidePass())
     $('share').addEventListener('click', () => this.share())
     $('copy').addEventListener('click', () => this.copyLink())
     $('inviteClose').addEventListener('click', () => { $('invite').hidden = true })
@@ -174,6 +179,60 @@ const App = {
     for (const button of document.querySelectorAll('.deck-btn')) {
       button.setAttribute('aria-pressed', String(Number(button.dataset.deck) === this.deckSize))
     }
+  },
+
+  /* ── hot-seat: двое за одним телефоном ── */
+
+  /**
+   * Локальная игра без сервера: состояние считает тот же движок прямо в
+   * браузере, а перед ходом второго игрока показываем заслонку «передай
+   * телефон», чтобы карты не увидели раньше времени.
+   */
+  startHotseat() {
+    this.mode = 'hotseat'
+    this.game = createGame({ seed: randomSeed(), deckSize: this.deckSize })
+    this.hotSeat = this.game.attacker
+    $('lobby').hidden = true
+    $('invite').hidden = true
+    this.showPass()
+    this.render()
+  },
+
+  showPass() {
+    $('passTitle').textContent = `Ход игрока ${this.hotSeat + 1}`
+    $('pass').hidden = false
+  },
+
+  hidePass() {
+    $('pass').hidden = true
+    this.render()
+  },
+
+  /** Кто должен действовать следующим: защитник, пока есть некрытые карты. */
+  nextActor(state) {
+    if (state.phase !== 'play') return null
+    if ((state.table ?? []).length === 0) return state.attacker
+    return state.table.every((slot) => slot.d) ? state.attacker : 1 - state.attacker
+  },
+
+  submitHotseat(action) {
+    if (!this.game || this.game.phase !== 'play') return false
+    try {
+      this.game = applyAction(this.game, this.hotSeat, action)
+    } catch (error) {
+      this.toast(error instanceof RuleError ? error.message : 'Так ходить нельзя')
+      return false
+    }
+    const next = this.nextActor(this.game)
+    if (next !== null && next !== this.hotSeat) {
+      this.hotSeat = next
+      this.showPass()
+    }
+    if (action.type === 'take') { Sound.take(); haptic.kick() }
+    else if (action.type === 'beat') { Sound.beat(); haptic.tap() }
+    else { Sound.card(); haptic.tap() }
+    this.render()
+    return true
   },
 
   async createRoom() {
@@ -413,6 +472,7 @@ const App = {
 
   /** Ход: проверяет сервер, ответ — новый вид. */
   async submit(action) {
+    if (this.mode === 'hotseat') return this.submitHotseat(action)
     if (!this.snapshot || this.snapshot.phase !== 'play') return false
     Sound.resume()
     try {
@@ -442,6 +502,7 @@ const App = {
   /* ── отрисовка ── */
 
   view() {
+    if (this.mode === 'hotseat') return this.game ? viewFor(this.game, this.hotSeat) : null
     return this.snapshot
   },
 
@@ -582,7 +643,7 @@ const App = {
     const you = view.series?.you ?? 0
     const opponent = view.series?.opponent ?? 0
     const left = Math.max(0, Math.round(((view.deadline ?? 0) - Date.now()) / 1000))
-    const time = view.phase === 'play' ? this.timeText(left) : ''
+    const time = view.phase === 'play' && this.mode !== 'hotseat' ? this.timeText(left) : ''
     const rating = this.stats?.rating
     bar.innerHTML = `<span>раунд <b>${view.round ?? 1}</b></span>`
       + `<span>серия <b>${you}:${opponent}</b></span>`
@@ -609,6 +670,10 @@ const App = {
 
   /** Ещё партия в том же столе: счёт серии ведёт сервер. */
   async rematch() {
+    if (this.mode === 'hotseat') {
+      this.startHotseat()
+      return
+    }
     $('again').disabled = true
     try {
       const data = await this.api('rematch', { room: this.room })
