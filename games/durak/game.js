@@ -120,6 +120,11 @@ const App = {
     $('copy').addEventListener('click', () => this.copyLink())
     $('inviteClose').addEventListener('click', () => { $('invite').hidden = true })
     $('again').addEventListener('click', () => this.rematch())
+    $('logBtn').addEventListener('click', () => {
+      this.renderLog(this.snapshot)
+      $('logsheet').hidden = false
+    })
+    $('logClose').addEventListener('click', () => { $('logsheet').hidden = true })
     this.sound = localStorage.getItem('durak.sound') !== '0'
     Sound.enabled = this.sound
     $('soundIcon').textContent = this.sound ? '🔊' : '🔇'
@@ -447,6 +452,17 @@ const App = {
     }
   },
 
+  /** Рука в привычном порядке: масти по возрастанию, козыри в конце. */
+  sortHand(cards, trump) {
+    return [...cards].sort((a, b) => {
+      const aTrump = a.s === trump ? 1 : 0
+      const bTrump = b.s === trump ? 1 : 0
+      if (aTrump !== bTrump) return aTrump - bTrump
+      if (a.s !== b.s) return a.s - b.s
+      return a.r - b.r
+    })
+  },
+
   renderHand(view) {
     const hand = $('hand')
     hand.innerHTML = ''
@@ -456,14 +472,23 @@ const App = {
       ...hints.transfer.map(key),
       ...hints.beat.flat().map(key),
     ])
-    const cards = view.hand ?? []
+    const cards = this.sortHand(view.hand ?? [], view.trump)
     hand.classList.toggle('hand--tight', cards.length > 7)
 
     for (const card of cards) {
       const node = this.cardNode(card)
+      node.setAttribute('role', 'button')
+      node.setAttribute('tabindex', '0')
+      node.setAttribute('aria-label', `${RANK_LABEL[card.r]} ${SUITS[card.s]}${playable.has(key(card)) ? ', доступна' : ''}`)
       if (playable.has(key(card))) node.classList.add('is-playable')
       if (sameCard(this.selected, card)) node.classList.add('is-selected')
       node.addEventListener('click', () => this.pickCard(card))
+      node.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault()
+          this.pickCard(card)
+        }
+      })
       hand.appendChild(node)
     }
   },
@@ -550,7 +575,52 @@ const App = {
       this.setStatus(view.table.length === 0 ? 'Твой ход: подкинь карту' : 'Подкинь ещё или жми «Бито»')
       return
     }
-    this.setStatus(view.table.length === 0 ? 'Соперник ходит…' : 'Отбивайся или бери карты')
+    const hints = viewHints(view)
+    const helpless = view.table.length > 0 && hints.beat.every((cards) => cards.length === 0)
+    this.setStatus(helpless ? 'Нечем бить — бери карты' : view.table.length === 0 ? 'Соперник ходит…' : 'Отбивайся или бери карты')
+  },
+
+  /** История партии из журнала сервера: те же события, что видят обе стороны. */
+  renderLog(view) {
+    const list = $('logList')
+    list.innerHTML = ''
+    if (!view) return
+    const who = (seat) => (seat === view.you ? 'Ты' : 'Соперник')
+    const card = (item) => `${RANK_LABEL[item.r]}${SUITS[item.s]}`
+    const entries = (view.log ?? []).slice(-30)
+    if (entries.length === 0) {
+      const empty = document.createElement('li')
+      empty.textContent = 'Пока пусто'
+      list.append(empty)
+      return
+    }
+    for (const entry of entries) {
+      const li = document.createElement('li')
+      if (entry.t === 'start') li.innerHTML = `раздача, козырь <b>${SUITS[entry.trump]}</b>, ходит ${who(entry.attacker)}`
+      else if (entry.t === 'attack') li.innerHTML = `${who(entry.seat)} подкинул <b>${card(entry.card)}</b>`
+      else if (entry.t === 'beat') li.innerHTML = `${who(entry.seat)} отбился <b>${card(entry.card)}</b>`
+      else if (entry.t === 'transfer') li.innerHTML = `${who(entry.seat)} перевёл <b>${card(entry.card)}</b>`
+      else if (entry.t === 'pass') li.innerHTML = `${who(entry.seat)} закрыл отбой (${entry.cards} карт)`
+      else if (entry.t === 'take') li.innerHTML = `${who(entry.seat)} забрал ${entry.cards} карт`
+      else if (entry.t === 'over') li.innerHTML = entry.loser === 'draw' ? 'ничья' : `дурак — ${who(entry.loser)}`
+      else continue
+      list.append(li)
+    }
+    list.scrollTop = list.scrollHeight
+  },
+
+  /** «Взять» подтверждаем вторым нажатием: промахнуться легко, отменить нельзя. */
+  askTake() {
+    if (this.takeArmed) {
+      this.takeArmed = false
+      clearTimeout(this.takeTimer)
+      this.submit({ type: 'take' })
+      return
+    }
+    this.takeArmed = true
+    this.toast('Ещё раз «Взять» — заберёте карты')
+    clearTimeout(this.takeTimer)
+    this.takeTimer = setTimeout(() => { this.takeArmed = false }, 2500)
   },
 
   setEnabled(action, enabled) {
@@ -614,9 +684,9 @@ const App = {
     }
     if (action === 'pass') { this.submit({ type: 'pass' }); return }
     if (action === 'take') {
-      await this.submit({ type: 'take' })
       this.selected = null
       this.target = null
+      this.askTake()
     }
   },
 

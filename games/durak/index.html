@@ -21,6 +21,7 @@
       <button class="hud__sound" id="sound" type="button" aria-label="Звук">
         <span id="soundIcon">🔊</span>
       </button>
+      <button class="hud__sound" id="logBtn" type="button" aria-label="История ходов">📜</button>
       <div class="hud__trump" id="trumpBox" title="Козырь">
         <span class="hud__trumpLabel">козырь</span>
         <span class="hud__trumpCard" id="trumpCard">—</span>
@@ -82,6 +83,16 @@
   </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <div class="logsheet" id="logsheet" hidden>
+    <div class="logsheet__card">
+      <div class="logsheet__head">
+        <span>История партии</span>
+        <button class="logsheet__close" id="logClose" type="button" aria-label="Закрыть">✕</button>
+      </div>
+      <ol class="logsheet__list" id="logList"></ol>
+    </div>
+  </div>
 
   <script type="module" src="./game.js"></script>
 </body>
