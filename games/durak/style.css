@@ -574,6 +574,47 @@ body {
 .logsheet__list b { color: var(--gold-hi); font-weight: 700; }
 .logsheet__list li.is-mine { color: var(--gold-hi); font-weight: 800; }
 
+/* Реплей: стол на выбранном ходу и пошаговая навигация. */
+.replay__body {
+  padding: 16px;
+  min-height: 150px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  justify-content: center;
+}
+.replay__pairs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  min-height: 80px;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+.replay__meta { text-align: center; font-size: 12px; color: var(--text-dim); }
+.replay__nav {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+.replay__btn {
+  width: 46px;
+  height: 40px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
+  font-size: 15px;
+  cursor: pointer;
+}
+.replay__btn:disabled { opacity: 0.35; cursor: default; }
+.replay__step { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--text-dim); }
+
 /* Передача телефона в hot-seat: заслонка, пока второй игрок не готов. */
 .pass {
   position: fixed;

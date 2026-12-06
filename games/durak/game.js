@@ -10,7 +10,7 @@
  * секунды (для пошаговой игры этого достаточно).
  */
 
-import { viewHints, createGame, viewFor, applyAction, RuleError, RANK_LABEL, SUITS, beats, sameCard } from './engine.js'
+import { viewHints, createGame, viewFor, applyAction, replayLog, RuleError, RANK_LABEL, SUITS, beats, sameCard } from './engine.js'
 import { SUPABASE_URL, SUPABASE_ANON, GAME_BOT } from './config.js'
 
 const $ = (id) => document.getElementById(id)
@@ -133,6 +133,10 @@ const App = {
     $('logClose').addEventListener('click', () => { $('logsheet').hidden = true })
     $('topBtn').addEventListener('click', () => this.openTop())
     $('topClose').addEventListener('click', () => { $('topsheet').hidden = true })
+    $('replayBtn').addEventListener('click', () => this.openReplay())
+    $('replayClose').addEventListener('click', () => { $('replay').hidden = true })
+    $('replayPrev').addEventListener('click', () => this.renderReplay(this.replayIndex - 1))
+    $('replayNext').addEventListener('click', () => this.renderReplay(this.replayIndex + 1))
     this.sound = localStorage.getItem('durak.sound') !== '0'
     Sound.enabled = this.sound
     $('soundIcon').textContent = this.sound ? '🔊' : '🔇'
@@ -362,7 +366,7 @@ const App = {
       const data = await this.api('join', { room: this.room })
       this.seat = data.seat
       this.adopt(data.view)
-      if (data.view.players < 2) this.showInvite()
+      if ((data.view.seated ?? 1) < 2) this.showInvite()
       else $('invite').hidden = true
       this.startPolling()
     } catch (error) {
@@ -466,7 +470,7 @@ const App = {
     const wasOver = this.snapshot?.phase === 'over'
     this.snapshot = view
     this.seat = view.seat
-    this.online = view.players > 1
+    this.online = (view.seated ?? 1) > 1
     this.selected = null
     this.target = null
     if (!wasOver && view.phase === 'over') {
@@ -808,6 +812,55 @@ const App = {
       li.textContent = error.message
       list.append(li)
     }
+  },
+
+  /** Реплей: заново проигрываем журнал сервера и листаем по шагам. */
+  openReplay() {
+    const view = this.view()
+    if (!view) return
+    this.replayStates = replayLog({
+      seed: view.seed,
+      players: view.players ?? 2,
+      deckSize: view.deckSize ?? 36,
+      log: view.log ?? [],
+    })
+    $('replay').hidden = false
+    this.renderReplay(0)
+  },
+
+  renderReplay(index) {
+    const states = this.replayStates ?? []
+    if (states.length === 0) return
+    const step = Math.max(0, Math.min(index, states.length - 1))
+    this.replayIndex = step
+    const view = viewFor(states[step], Math.min(this.seat ?? 0, states[step].hands.length - 1))
+
+    const body = $('replayBody')
+    body.innerHTML = ''
+    const pairs = document.createElement('div')
+    pairs.className = 'replay__pairs'
+    if (view.table.length === 0) pairs.textContent = 'Стол пуст'
+    for (const slot of view.table) {
+      const pair = document.createElement('div')
+      pair.className = 'pair'
+      pair.append(this.cardNode(slot.a, 'card--table'))
+      if (slot.d) pair.append(this.cardNode(slot.d, 'card--table card--defense'))
+      pairs.append(pair)
+    }
+    body.append(pairs)
+
+    const meta = document.createElement('div')
+    meta.className = 'replay__meta'
+    const others = (view.opponents ?? [])
+      .map((count, seat) => (count === null ? null : `И${seat + 1}: ${count}`))
+      .filter(Boolean)
+      .join(' · ')
+    meta.textContent = `колода ${view.deckCount} · козырь ${SUITS[view.trump]}` + (others ? ` · ${others}` : '')
+    body.append(meta)
+
+    $('replayStep').textContent = `${step} / ${states.length - 1}`
+    $('replayPrev').disabled = step === 0
+    $('replayNext').disabled = step === states.length - 1
   },
 
   escapeHtml(text) {

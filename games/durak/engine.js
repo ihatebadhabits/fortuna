@@ -200,6 +200,7 @@ export function viewFor(state, seat) {
     you: seat,
     players: state.hands.length,
     active: activeSeats(state),
+    seed: state.seed,
     hand: state.hands[seat],
     opponentCount: state.hands[defenderOf(state)].length,
     opponents: state.hands.map((hand, index) => (index === seat ? null : hand.length)),
@@ -214,7 +215,7 @@ export function viewFor(state, seat) {
     phase: state.phase,
     loser: state.loser,
     limit: tableLimit(state),
-    log: state.log.slice(-12),
+    log: state.log.slice(-200),
   };
 }
 
@@ -379,6 +380,39 @@ function settle(state) {
   return state;
 }
 
+/**
+ * Восстановить партию по журналу: отдаёт состояния после каждого хода.
+ * Нужно для реплея — журнал хранит намерения, движок их повторяет.
+ */
+export function replayLog({ seed, players = 2, deckSize = 36, log = [] }, limit = 200) {
+  const states = [];
+  let state;
+  try {
+    state = createGame({ seed, players, deckSize });
+  } catch {
+    return states;
+  }
+  states.push(state);
+
+  for (const entry of log) {
+    if (!entry || entry.t === 'start' || entry.t === 'over') continue;
+    let next;
+    try {
+      if (entry.t === 'attack') next = applyAction(state, entry.seat, { type: 'attack', card: entry.card });
+      else if (entry.t === 'beat') next = applyAction(state, entry.seat, { type: 'beat', slot: entry.slot, card: entry.card });
+      else if (entry.t === 'transfer') next = applyAction(state, entry.seat, { type: 'transfer', card: entry.card });
+      else if (entry.t === 'pass') next = applyAction(state, entry.seat, { type: 'pass' });
+      else if (entry.t === 'take') next = applyAction(state, entry.seat, { type: 'take' });
+      else continue;
+    } catch {
+      break;
+    }
+    state = next;
+    states.push(state);
+    if (states.length >= limit) break;
+  }
+  return states;
+}
 /** Сводка подсказок для интерфейса: что сейчас можно нажать. */
 export function hints(state, seat) {
   return {

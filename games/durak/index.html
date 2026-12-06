@@ -23,6 +23,7 @@
       </button>
       <button class="hud__sound" id="logBtn" type="button" aria-label="История ходов">📜</button>
       <button class="hud__sound" id="topBtn" type="button" aria-label="Лидерборд">🏆</button>
+      <button class="hud__sound" id="replayBtn" type="button" aria-label="Реплей партии">🎬</button>
       <div class="hud__trump" id="trumpBox" title="Козырь">
         <span class="hud__trumpLabel">козырь</span>
         <span class="hud__trumpCard" id="trumpCard">—</span>
@@ -102,6 +103,21 @@
       <div class="pass__title" id="passTitle">Ход игрока 1</div>
       <p class="pass__hint">Передайте телефон — карты второго игрока не показываются.</p>
       <button class="pass__btn" id="passBtn" type="button">Готово</button>
+    </div>
+  </div>
+
+  <div class="logsheet" id="replay" hidden>
+    <div class="logsheet__card">
+      <div class="logsheet__head">
+        <span>Реплей партии</span>
+        <button class="logsheet__close" id="replayClose" type="button" aria-label="Закрыть">✕</button>
+      </div>
+      <div class="replay__body" id="replayBody"></div>
+      <div class="replay__nav">
+        <button class="replay__btn" id="replayPrev" type="button" aria-label="Предыдущий ход">◀</button>
+        <span class="replay__step" id="replayStep">0 / 0</span>
+        <button class="replay__btn" id="replayNext" type="button" aria-label="Следующий ход">▶</button>
+      </div>
     </div>
   </div>
 
