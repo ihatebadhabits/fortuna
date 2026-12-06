@@ -15,6 +15,19 @@ const FALLBACK = {
 
 const tg = window.Telegram?.WebApp
 
+/**
+ * Deep link из бота: t.me/<бот>?startapp=durak_<room> открывает каталог с
+ * параметром start_param. Сразу уводим за стол, чтобы другу не пришлось
+ * искать игру в списке.
+ */
+const startParam = (() => {
+  try { return String(tg?.initDataUnsafe?.start_param ?? '') } catch { return '' }
+})()
+if (startParam.startsWith('durak_')) {
+  const room = startParam.slice('durak_'.length).replace(/[^a-z0-9]/gi, '').toLowerCase()
+  if (room.length >= 4) location.replace(`./games/durak/?room=${room}`)
+}
+
 const el = (tag, className, text) => {
   const node = document.createElement(tag)
   if (className) node.className = className

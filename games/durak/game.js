@@ -1,20 +1,17 @@
 /**
  * ДУРАК — клиент: лобби, приглашение по ссылке, стол и ходы.
  *
- * Связь между телефонами — Supabase Realtime (broadcast + presence), потому
- * что workers.dev в РФ режется по TLS для браузера, а supabase.co открывается.
- * Сервера у нас нет: оба клиента держат одинаковое состояние партии, собранное
- * из одного seed (он в ссылке), и обмениваются им после каждого хода. Правила
- * проверяет движок engine.js — на обеих сторонах один и тот же код.
+ * Связь между телефонами — Supabase Edge Function: клиент присылает намерение
+ * и подписанный Telegram initData, сервер проверяет ход движком и возвращает
+ * только вид своего места. Состояние партии живёт в базе, поэтому игра
+ * переживает закрытие вкладки и её нельзя «подсмотреть» из браузера.
  *
- * Что это даёт: ссылка открывается в Telegram, второй игрок садится за стол,
- * ходы доходят за доли секунды. Чем платим: состояние лежит в браузере, и если
- * оба закроют игру, партия пропадёт (демо-игра, денег нет).
+ * Чем платим: нет websocket-пушей — состояние обновляется опросом раз в 2
+ * секунды (для пошаговой игры этого достаточно).
  */
 
 import { viewHints, RANK_LABEL, SUITS, beats, sameCard } from './engine.js'
-import { DurakSession, roomLink } from './net.js'
-import { SUPABASE_URL, SUPABASE_ANON } from './config.js'
+import { SUPABASE_URL, SUPABASE_ANON, GAME_BOT } from './config.js'
 
 const $ = (id) => document.getElementById(id)
 const tg = (() => {
@@ -28,23 +25,15 @@ const isRed = (card) => card.s === 1 || card.s === 2
 const cardText = (card) => `${RANK_LABEL[card.r]}${SUITS[card.s]}`
 const key = (card) => (card ? `${card.r}:${card.s}` : '')
 const randomSeed = () => Math.floor(Math.random() * 0x7fffffff)
-const randomRoom = () => {
-  const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789'
-  return Array.from({ length: 6 }, () => alphabet[Math.floor(Math.random() * alphabet.length)]).join('')
-}
-
 const App = {
   room: '',
-  seed: 0,
   seat: 0,
-  session: null,
-  channel: null,
-  client: null,
+  snapshot: null,
+  initData: '',
   selected: null,
   target: null,
-  rev: 0,
   online: false,
-  syncTimer: null,
+  pollTimer: null,
 
   /* ── запуск ── */
 
@@ -73,43 +62,53 @@ const App = {
       button.addEventListener('click', () => this.act(button.dataset.act))
     }
 
+    // В Telegram initData подписан ботом; вне Telegram вход запрещён.
+    // window.__durakInitData — только для тестов: подпись генерирует сервер.
+    this.initData = window.__durakInitData || tg?.initData || ''
+
     const params = new URLSearchParams(location.search)
     const room = (params.get('room') ?? '').toLowerCase().replace(/[^a-z0-9]/g, '')
-    const seed = Number(params.get('seed')) || 0
 
     if (room.length >= 4) {
       this.room = room
-      this.seed = seed || randomSeed()
-      this.seat = Number(localStorage.getItem(`durak.seat.${room}`) ?? 1) === 0 ? 0 : 1
-      $('lobby').hidden = true
-      this.setStatus('Подключаюсь к столу…')
-      this.startTable()
+      this.joinRoom()
       return
     }
 
     if (!SUPABASE_URL || !SUPABASE_ANON) {
-      $('lobbyError').textContent = 'Онлайн ещё не настроен: нет ключей Supabase.'
+      $('lobbyError').textContent = 'Онлайн не настроен: нет ключей Supabase.'
+    } else if (!this.initData) {
+      $('lobbyError').textContent = 'Откройте игру из Telegram — без входа за стол не пустят.'
     }
   },
 
   /* ── комната ── */
 
-  createRoom() {
-    if (!SUPABASE_URL || !SUPABASE_ANON) {
-      $('lobbyError').textContent = 'Онлайн ещё не настроен: нет ключей Supabase.'
+  async createRoom() {
+    if (!this.initData) {
+      $('lobbyError').textContent = 'Откройте игру из Telegram — без входа за стол не пустят.'
       return
     }
-    this.room = randomRoom()
-    this.seed = randomSeed()
-    this.seat = 0
-    localStorage.setItem(`durak.seat.${this.room}`, '0')
-    const url = new URL(location.href)
-    url.searchParams.set('room', this.room)
-    url.searchParams.set('seed', String(this.seed))
-    history.replaceState(null, '', url)
-    $('lobby').hidden = true
-    this.showInvite()
-    this.startTable()
+    $('lobbyError').textContent = ''
+    $('create').disabled = true
+    try {
+      const data = await this.api('create', { seed: randomSeed() })
+      this.room = data.roomId
+      this.seat = data.seat
+      const url = new URL(location.href)
+      url.searchParams.set('room', this.room)
+      history.replaceState(null, '', url)
+      $('lobby').hidden = true
+      this.showInvite()
+      this.adopt(data.view)
+      this.startPolling()
+    } catch (error) {
+      $('lobbyError').textContent = error.status === 401
+        ? 'Откройте игру из Telegram — без входа за стол не пустят.'
+        : error.message
+    } finally {
+      $('create').disabled = false
+    }
   },
 
   showInvite() {
@@ -117,8 +116,12 @@ const App = {
     $('invite').hidden = false
   },
 
+  /** Приглашение — deep link в бота: друг попадает сразу за стол. */
   inviteLink() {
-    return roomLink(location.href, this.room, this.seed)
+    if (GAME_BOT) return `https://t.me/${GAME_BOT}?startapp=durak_${this.room}`
+    const url = new URL(location.href)
+    url.searchParams.set('room', this.room)
+    return url.toString()
   },
 
   share() {
@@ -143,93 +146,106 @@ const App = {
 
   /* ── стол и связь ── */
 
-  startTable() {
-    this.session = new DurakSession({ seed: this.seed, seat: this.seat })
-    this.render()
-    this.connect()
-  },
-
-  connect() {
-    if (!SUPABASE_URL || !SUPABASE_ANON) {
-      this.setStatus('Онлайн не настроен: нет ключей Supabase')
-      $('invite').hidden = true
-      return
-    }
-    if (!window.supabase?.createClient) {
-      this.setStatus('Онлайн не настроен: SDK Supabase не загрузился')
-      this.toast('SDK Supabase не загрузился')
-      return
-    }
-    if (this.channel) return
-
-    this.client ??= window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON)
-    const channel = this.client.channel(`durak:${this.room}`, {
-      config: {
-        broadcast: { self: false },
-        presence: { key: `${this.seat}-${Math.random().toString(36).slice(2, 7)}` },
-      },
-    })
-    this.channel = channel
-
-    channel.on('broadcast', { event: 'state' }, ({ payload }) => this.adopt(payload))
-    channel.on('broadcast', { event: 'hello' }, () => this.sendState())
-    channel.on('presence', { event: 'sync' }, () => {
-      const state = channel.presenceState()
-      const seats = Object.values(state).flat().map((item) => Number(item?.seat))
-      this.online = seats.some((seat) => seat !== this.seat)
-      const view = this.view()
-      if (view) this.renderOpponent(view)
-      if (this.online && this.session?.needsSync()) setTimeout(() => this.askState(), 300)
-    })
-
-    channel.subscribe((status) => {
-      if (status !== 'SUBSCRIBED') return
-      channel.track({ seat: this.seat, at: Date.now() }).catch(() => {})
-      this.askState()
-    })
-  },
-
-  askState() {
-    try { this.channel?.send({ type: 'broadcast', event: 'hello', payload: { seat: this.seat } }) } catch { /* ещё не подписан */ }
-  },
-
-  sendState() {
-    if (!this.channel || !this.session) return
+  /** Вход за стол по ссылке: id комнаты уже в адресе. */
+  async joinRoom() {
+    $('lobby').hidden = true
+    this.setStatus('Подключаюсь к столу…')
     try {
-      this.channel.send({
-        type: 'broadcast',
-        event: 'state',
-        payload: this.session.snapshot(),
-      })
-    } catch { /* обрыв, переподключится сам */ }
+      const data = await this.api('join', { room: this.room })
+      this.seat = data.seat
+      this.adopt(data.view)
+      if (data.view.players < 2) this.showInvite()
+      else $('invite').hidden = true
+      this.startPolling()
+    } catch (error) {
+      this.fail(error)
+    }
   },
 
-  /** Чужое состояние принимаем, только если оно не старше нашего. */
-  adopt(payload) {
-    if (!this.session?.accept(payload)) return
+  /** Один вход к серверу: намерение + подпись Telegram, ответ — свой вид. */
+  async api(op, payload = {}) {
+    if (!this.initData) {
+      const error = new Error('Откройте игру из Telegram — без входа за стол не пустят.')
+      error.status = 401
+      throw error
+    }
+    const response = await fetch(`${SUPABASE_URL}/functions/v1/durak`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        apikey: SUPABASE_ANON,
+        authorization: `Bearer ${SUPABASE_ANON}`,
+      },
+      body: JSON.stringify({ op, initData: this.initData, ...payload }),
+    })
+    let data = {}
+    try { data = await response.json() } catch { /* пустой ответ */ }
+    if (!response.ok) {
+      const error = new Error(data.error || `Сервер ответил ${response.status}`)
+      error.status = response.status
+      throw error
+    }
+    return data
+  },
+
+  /** Опрос состояния: websocket-пушей нет, для пошаговой игры хватает 2 с. */
+  startPolling() {
+    clearInterval(this.pollTimer)
+    this.pollTimer = setInterval(() => {
+      if (!document.hidden) this.refresh()
+    }, 2000)
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) this.refresh()
+    })
+  },
+
+  async refresh() {
+    if (!this.room || !this.initData) return
+    try {
+      const data = await this.api('state', { room: this.room })
+      if (!this.snapshot || data.view.version !== this.snapshot.version) this.adopt(data.view)
+    } catch (error) {
+      if (error.status === 403) this.setStatus('Вы не за этим столом')
+      else if (error.status === 404) this.setStatus('Стол не найден: возможно, ссылка устарела')
+    }
+  },
+
+  adopt(view) {
+    this.snapshot = view
+    this.seat = view.seat
+    this.online = view.players > 1
     this.selected = null
     this.target = null
-    $('invite').hidden = true
     this.render()
   },
 
-  /** Свой ход: сначала проверяем движком, потом рассылаем новое состояние. */
-  submit(action) {
-    if (!this.session) return false
-    const result = this.session.act(action)
-    if (!result.ok) {
-      this.toast(result.error)
+  /** Ход: проверяет сервер, ответ — новый вид. */
+  async submit(action) {
+    if (!this.snapshot || this.snapshot.phase !== 'play') return false
+    try {
+      const data = await this.api('act', { room: this.room, action })
+      this.adopt(data.view)
+      return true
+    } catch (error) {
+      this.toast(error.message)
+      if (error.status === 409) this.refresh()
       return false
     }
-    this.sendState()
-    this.render()
-    return true
+  },
+
+  fail(error) {
+    const text = error.status === 401 ? 'Откройте игру из Telegram — без входа за стол не пустят.'
+      : error.status === 404 ? 'Стол не найден — возможно, ссылка устарела'
+        : error.status === 409 ? 'За этим столом уже двое'
+          : error.message
+    this.setStatus(text)
+    this.toast(text)
   },
 
   /* ── отрисовка ── */
 
   view() {
-    return this.session ? this.session.view() : null
+    return this.snapshot
   },
 
   render() {
@@ -365,14 +381,15 @@ const App = {
     this.render()
   },
 
-  pickCard(card) {
+  async pickCard(card) {
     const view = this.view()
     if (!view || view.phase !== 'play') return
     const hints = viewHints(view)
 
     // Атакующему достаточно тапа по карте: подкидывание — самый частый ход.
     if (view.attacker === view.you && hints.attack.some((item) => sameCard(item, card))) {
-      if (this.submit({ type: 'attack', card })) {
+      const done = await this.submit({ type: 'attack', card })
+      if (done) {
         this.selected = null
         this.target = null
       }
@@ -388,12 +405,13 @@ const App = {
     this.render()
   },
 
-  act(action) {
+  async act(action) {
     const view = this.view()
     if (!view || view.phase !== 'play') return
     if (action === 'beat') {
       if (this.selected && this.target !== null) {
-        if (this.submit({ type: 'beat', slot: this.target, card: this.selected })) {
+        const done = await this.submit({ type: 'beat', slot: this.target, card: this.selected })
+        if (done) {
           this.selected = null
           this.target = null
         }
@@ -401,12 +419,12 @@ const App = {
       return
     }
     if (action === 'transfer') {
-      if (this.selected && this.submit({ type: 'transfer', card: this.selected })) this.selected = null
+      if (this.selected && await this.submit({ type: 'transfer', card: this.selected })) this.selected = null
       return
     }
     if (action === 'pass') { this.submit({ type: 'pass' }); return }
     if (action === 'take') {
-      this.submit({ type: 'take' })
+      await this.submit({ type: 'take' })
       this.selected = null
       this.target = null
     }
