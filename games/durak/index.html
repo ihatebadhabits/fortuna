@@ -68,6 +68,10 @@
       <h1 class="lobby__title">Дурак</h1>
       <p class="lobby__lead">Переводной, 36 карт, играют двое. Создай стол и отправь другу ссылку — он откроет её в Telegram и сядет напротив.</p>
       <button class="lobby__btn" id="create" type="button">Создать стол</button>
+      <div class="lobby__deck" role="group" aria-label="Размер колоды">
+        <button class="deck-btn" data-deck="36" type="button">36 карт</button>
+        <button class="deck-btn" data-deck="52" type="button">52 карты</button>
+      </div>
       <button class="lobby__btn lobby__btn--ghost" id="find" type="button">Найти соперника</button>
       <p class="lobby__error" id="lobbyError" role="status"></p>
     </div>

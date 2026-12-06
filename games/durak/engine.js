@@ -21,6 +21,9 @@
 
 export const SUITS = ['♠', '♥', '♦', '♣'];
 export const RANKS = [6, 7, 8, 9, 10, 11, 12, 13, 14];
+/** Полная колода: от двойки до туза. */
+export const RANKS_52 = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14];
+export const DECK_SIZES = [36, 52];
 export const RANK_LABEL = { 6: '6', 7: '7', 8: '8', 9: '9', 10: '10', 11: 'В', 12: 'Д', 13: 'К', 14: 'Т' };
 export const HAND_SIZE = 6;
 export const MAX_TABLE = 6;
@@ -48,10 +51,11 @@ export function makeRng(seed) {
   };
 }
 
-export function makeDeck() {
+export function makeDeck(size = 36) {
+  const ranks = size === 52 ? RANKS_52 : RANKS;
   const deck = [];
   for (let s = 0; s < SUITS.length; s++) {
-    for (const r of RANKS) deck.push({ r, s });
+    for (const r of ranks) deck.push({ r, s });
   }
   return deck;
 }
@@ -126,10 +130,11 @@ function firstAttacker(hands, trump) {
  * Новая игра. `seed` делает раздачу воспроизводимой (тесты, повтор по ссылке).
  * Возвращает состояние, готовое к ходу: `attacker` уже определён.
  */
-export function createGame({ seed = Date.now(), players = 2 } = {}) {
+export function createGame({ seed = Date.now(), players = 2, deckSize = 36 } = {}) {
   if (players !== 2) throw new RuleError('Пока поддерживается только игра вдвоём');
+  if (!DECK_SIZES.includes(deckSize)) throw new RuleError('Колода бывает на 36 или 52 карты');
   const rng = makeRng(seed);
-  const deck = shuffle(makeDeck(), rng);
+  const deck = shuffle(makeDeck(deckSize), rng);
   const hands = [[], []];
   for (let i = 0; i < HAND_SIZE; i++) {
     for (let seat = 0; seat < 2; seat++) hands[seat].push(deck.pop());
@@ -138,9 +143,11 @@ export function createGame({ seed = Date.now(), players = 2 } = {}) {
   const state = {
     v: 1,
     seed,
+    deckSize,
     deck,
     trump: trumpCard ? trumpCard.s : 0,
     trumpCard,
+    deckSize,
     hands,
     table: [],
     attacker: 0,
@@ -163,6 +170,7 @@ export function viewFor(state, seat) {
     hand: state.hands[seat],
     opponentCount: state.hands[1 - seat].length,
     deckCount: state.deck.length,
+    deckSize: state.deckSize ?? 36,
     trump: state.trump,
     trumpCard: state.trumpCard,
     table: state.table,

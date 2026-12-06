@@ -132,6 +132,16 @@ const App = {
     Sound.enabled = this.sound
     $('soundIcon').textContent = this.sound ? '🔊' : '🔇'
     $('sound').addEventListener('click', () => this.toggleSound())
+
+    this.deckSize = Number(localStorage.getItem('durak.deck')) === 52 ? 52 : 36
+    for (const button of document.querySelectorAll('.deck-btn')) {
+      button.addEventListener('click', () => {
+        this.deckSize = Number(button.dataset.deck) === 52 ? 52 : 36
+        localStorage.setItem('durak.deck', String(this.deckSize))
+        this.renderDeckChoice()
+      })
+    }
+    this.renderDeckChoice()
     for (const button of document.querySelectorAll('.act')) {
       button.addEventListener('click', () => this.act(button.dataset.act))
     }
@@ -159,6 +169,13 @@ const App = {
 
   /* ── комната ── */
 
+  /** Подсветить выбранную колоду: 36 или 52 карты. */
+  renderDeckChoice() {
+    for (const button of document.querySelectorAll('.deck-btn')) {
+      button.setAttribute('aria-pressed', String(Number(button.dataset.deck) === this.deckSize))
+    }
+  },
+
   async createRoom() {
     if (!this.initData) {
       $('lobbyError').textContent = 'Откройте игру из Telegram — без входа за стол не пустят.'
@@ -167,7 +184,7 @@ const App = {
     $('lobbyError').textContent = ''
     $('create').disabled = true
     try {
-      const data = await this.api('create', { seed: randomSeed() })
+      const data = await this.api('create', { seed: randomSeed(), deckSize: this.deckSize })
       this.room = data.roomId
       this.seat = data.seat
       const url = new URL(location.href)
