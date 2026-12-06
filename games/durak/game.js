@@ -254,28 +254,50 @@ const App = {
     return data
   },
 
-  /** Опрос состояния: websocket-пушей нет, для пошаговой игры хватает 2 с. */
+  /**
+   * Долгий опрос: сервер держит запрос до 12 с и отвечает сразу, как только
+   * версия комнаты изменилась. Ход соперника приходит почти мгновенно, без
+   * лишних запросов каждые две секунды.
+   */
   startPolling() {
-    clearInterval(this.pollTimer)
-    this.pollTimer = setInterval(() => {
-      if (!document.hidden) this.refresh()
-    }, 2000)
     clearInterval(this.tickTimer)
     this.tickTimer = setInterval(() => this.tick(), 1000)
-    document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) this.refresh()
-    })
+    this.polling = true
+    if (!this.loopStarted) {
+      this.loopStarted = true
+      this.pollLoop()
+    }
   },
 
+  sleep(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms))
+  },
+
+  async pollLoop() {
+    while (this.polling) {
+      if (document.hidden) {
+        await this.sleep(1500)
+        continue
+      }
+      try {
+        const since = this.snapshot?.version ?? 0
+        const data = await this.api('wait', { room: this.room, sinceVersion: since, waitMs: 12000 })
+        if (!this.snapshot || data.view.version !== this.snapshot.version) this.adopt(data.view)
+      } catch (error) {
+        if (error.status === 403) this.setStatus('Вы не за этим столом')
+        else if (error.status === 404) this.setStatus('Стол не найден: возможно, ссылка устарела')
+        await this.sleep(1500)
+      }
+    }
+  },
+
+  /** Явное обновление (после конфликта версий). */
   async refresh() {
     if (!this.room || !this.initData) return
     try {
       const data = await this.api('state', { room: this.room })
       if (!this.snapshot || data.view.version !== this.snapshot.version) this.adopt(data.view)
-    } catch (error) {
-      if (error.status === 403) this.setStatus('Вы не за этим столом')
-      else if (error.status === 404) this.setStatus('Стол не найден: возможно, ссылка устарела')
-    }
+    } catch { /* долгий опрос подхватит */ }
   },
 
   adopt(view) {
