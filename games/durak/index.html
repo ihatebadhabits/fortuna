@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="theme-color" content="#07050c" />
+<meta name="color-scheme" content="dark" />
+<title>Дурак — DeepSeek Games</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230a0710'/%3E%3Crect x='16' y='10' width='32' height='44' rx='5' fill='%23fff6e0'/%3E%3Ctext x='32' y='40' font-size='22' text-anchor='middle' fill='%23c02a3a'%3E%D0%94%3C/text%3E%3C/svg%3E" />
+<link rel="preload" href="../../fonts/manrope-cyrillic-700-normal.woff2" as="font" type="font/woff2" crossorigin />
+<link rel="stylesheet" href="./style.css" />
+<!-- SDK грузим асинхронно: в РФ telegram.org бывает недоступен, а в клиентах
+     Telegram window.Telegram.WebApp уже внедрён. -->
+<script src="https://telegram.org/js/telegram-web-app.js" async></script>
+</head>
+<body>
+  <main class="app" id="app">
+    <header class="hud">
+      <a class="hud__back" href="../../" aria-label="В каталог">‹</a>
+      <div class="hud__title">ДУРАК</div>
+      <div class="hud__trump" id="trumpBox" title="Козырь">
+        <span class="hud__trumpLabel">козырь</span>
+        <span class="hud__trumpCard" id="trumpCard">—</span>
+      </div>
+    </header>
+
+    <section class="opponent">
+      <div class="opponent__cards" id="oppCards" aria-hidden="true"></div>
+      <div class="opponent__info">
+        <span class="opponent__name" id="oppName">Соперник</span>
+        <span class="opponent__count"><b id="oppCount">6</b> карт</span>
+      </div>
+      <span class="opponent__dot" id="oppDot" title="Соперник в сети"></span>
+    </section>
+
+    <section class="table" id="table">
+      <div class="table__deck" id="deck" title="Колода">
+        <span class="table__deckCount" id="deckCount">24</span>
+      </div>
+      <div class="table__pairs" id="pairs"></div>
+      <div class="table__empty" id="emptyHint">Стол пуст</div>
+      <div class="table__status" id="status">Ждём соперника…</div>
+    </section>
+
+    <section class="actions" id="actions">
+      <button class="act act--beat" type="button" data-act="beat" disabled>Бить</button>
+      <button class="act act--transfer" type="button" data-act="transfer" disabled>Перевести</button>
+      <button class="act act--pass" type="button" data-act="pass" disabled>Бито</button>
+      <button class="act act--take" type="button" data-act="take" disabled>Взять</button>
+    </section>
+
+    <section class="hand" id="hand" aria-label="Твои карты"></section>
+  </main>
+
+  <div class="lobby" id="lobby">
+    <div class="lobby__card">
+      <div class="lobby__crown">♛</div>
+      <h1 class="lobby__title">Дурак</h1>
+      <p class="lobby__lead">Переводной, 36 карт, играют двое. Создай стол и отправь другу ссылку — он откроет её в Telegram и сядет напротив.</p>
+      <button class="lobby__btn" id="create" type="button">Создать стол</button>
+      <p class="lobby__error" id="lobbyError" role="status"></p>
+    </div>
+  </div>
+
+  <div class="invite" id="invite" hidden>
+    <div class="invite__card">
+      <div class="invite__title">Стол готов</div>
+      <div class="invite__code" id="inviteCode">······</div>
+      <p class="invite__hint">Отправь ссылку другу — он откроет игру в Telegram.</p>
+      <button class="invite__btn" id="share" type="button">Отправить в Telegram</button>
+      <button class="invite__link" id="copy" type="button">Скопировать ссылку</button>
+      <button class="invite__close" id="inviteClose" type="button">Продолжить без друга</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <!-- SDK Supabase лежит локально: внешние CDN в РФ отваливаются, а без него
+       не будет комнат. UMD-сборка кладёт createClient в window.supabase. -->
+  <script src="../../vendor/supabase.js"></script>
+  <script type="module" src="./game.js"></script>
+</body>
+</html>

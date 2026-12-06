@@ -1,0 +1,445 @@
+/* ДУРАК — тёмный стол, золото, карты как в жизни.
+   Тема общая с «Фортуной»: тёмно-фиолетовый фон, золотой акцент.
+   По производительности — те же правила: без полноэкранных blur и blend,
+   тень карты — box-shadow, а не filter (iOS не любит фильтры на слоях). */
+
+@font-face {
+  font-family: Manrope;
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("../../fonts/manrope-cyrillic-700-normal.woff2") format("woff2");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: Manrope;
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../../fonts/manrope-cyrillic-400-normal.woff2") format("woff2");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: Manrope;
+  font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+  src: url("../../fonts/manrope-cyrillic-800-normal.woff2") format("woff2");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+:root {
+  --ink: #07050c;
+  --ink-2: #0d0913;
+  --gold: #f6c95c;
+  --gold-hi: #ffe9ac;
+  --gold-lo: #b7822c;
+  --text: #f7f1e6;
+  --text-dim: #a294a9;
+  --felt: #123024;
+  --line: rgba(255, 233, 172, 0.16);
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html { -webkit-text-size-adjust: 100%; }
+button { touch-action: manipulation; font-family: inherit; }
+
+html, body {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--ink);
+  color: var(--text);
+  font-family: Manrope, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+body {
+  position: fixed;
+  inset: 0;
+  background:
+    radial-gradient(120% 70% at 50% 104%, rgba(246, 201, 92, 0.16) 0%, rgba(246, 201, 92, 0) 60%),
+    radial-gradient(90% 55% at 50% -10%, rgba(123, 75, 255, 0.20) 0%, rgba(123, 75, 255, 0) 62%),
+    linear-gradient(180deg, #0a0710 0%, #06040a 50%, #08060d 100%);
+}
+
+.app {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  height: 100dvh;
+  height: var(--app-h, 100dvh);
+  padding: calc(var(--safe-top) + 10px) 14px calc(var(--safe-bottom) + 10px);
+  gap: 8px;
+}
+
+/* ── шапка ─────────────────────────────────────────────────────────── */
+
+.hud {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 0 0 auto;
+}
+.hud__back {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  color: var(--text);
+  text-decoration: none;
+  font-size: 22px;
+  line-height: 1;
+  background: rgba(255, 255, 255, 0.04);
+}
+.hud__title {
+  flex: 1;
+  font-weight: 800;
+  font-size: 15px;
+  letter-spacing: 0.34em;
+  text-indent: 0.34em;
+  background: linear-gradient(180deg, var(--gold-hi), var(--gold) 52%, var(--gold-lo));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  white-space: nowrap;
+}
+.hud__trump { display: flex; align-items: center; gap: 6px; }
+.hud__trumpLabel {
+  font-size: 9px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(162, 148, 169, 0.75);
+}
+.hud__trumpCard {
+  min-width: 30px;
+  padding: 4px 7px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 233, 172, 0.35);
+  background: #fff6e0;
+  color: #1a1220;
+  font-weight: 800;
+  font-size: 13px;
+  text-align: center;
+}
+.hud__trumpCard.is-red { color: #c02a3a; }
+
+/* ── соперник ──────────────────────────────────────────────────────── */
+
+.opponent {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 0 0 auto;
+  padding: 8px 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.03);
+}
+.opponent__cards { display: flex; }
+.opponent__cards i {
+  display: block;
+  width: 14px;
+  height: 20px;
+  margin-right: -6px;
+  border-radius: 3px;
+  border: 1px solid rgba(246, 201, 92, 0.45);
+  background: linear-gradient(160deg, #2a1d3d, #140d1e);
+}
+.opponent__info { display: flex; flex-direction: column; gap: 1px; margin-left: 8px; }
+.opponent__name { font-size: 12px; color: var(--text-dim); }
+.opponent__count { font-size: 13px; font-weight: 700; }
+.opponent__dot {
+  margin-left: auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #6a6470;
+}
+.opponent__dot.is-online { background: #46c46a; box-shadow: 0 0 8px rgba(70, 196, 106, 0.8); }
+
+/* ── стол ──────────────────────────────────────────────────────────── */
+
+.table {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border-radius: 20px;
+  border: 1px solid rgba(255, 233, 172, 0.10);
+  background:
+    radial-gradient(120% 90% at 50% 8%, rgba(70, 160, 120, 0.20) 0%, rgba(12, 40, 32, 0.5) 55%, rgba(6, 10, 9, 0.7) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  overflow: hidden;
+  padding: 10px;
+}
+.table__deck {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  width: 44px;
+  height: 62px;
+  border-radius: 7px;
+  border: 1px solid rgba(246, 201, 92, 0.35);
+  background:
+    repeating-linear-gradient(135deg, rgba(246, 201, 92, 0.22) 0 3px, transparent 3px 7px),
+    linear-gradient(160deg, #2a1d3d, #120c1a);
+  display: grid;
+  place-items: center;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
+}
+.table__deckCount {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--gold-hi);
+  background: rgba(6, 4, 10, 0.72);
+  border-radius: 999px;
+  padding: 1px 7px;
+}
+.table__pairs {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+.table__empty {
+  position: absolute;
+  top: 14px;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: rgba(162, 148, 169, 0.55);
+}
+.table__empty[hidden] { display: none; }
+.table__status {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 10px;
+  text-align: center;
+  font-size: 12px;
+  color: rgba(214, 203, 220, 0.8);
+}
+
+/* ── карты ─────────────────────────────────────────────────────────── */
+
+.card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  width: 58px;
+  height: 84px;
+  padding: 4px 5px;
+  border-radius: 7px;
+  border: 1px solid rgba(0, 0, 0, 0.18);
+  background: linear-gradient(180deg, #fffdf6, #f1e8d6);
+  color: #1a1220;
+  font-weight: 800;
+  line-height: 1;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35);
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+.card.is-red { color: #c02a3a; }
+.card__rank { font-size: 15px; }
+.card__suit { font-size: 15px; align-self: flex-start; }
+.card__big {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 26px;
+  opacity: 0.9;
+}
+.card--table { width: 52px; height: 76px; }
+.card--defense { margin-left: -34px; margin-top: 14px; }
+.card--back {
+  background:
+    repeating-linear-gradient(135deg, rgba(246, 201, 92, 0.25) 0 3px, transparent 3px 7px),
+    linear-gradient(160deg, #2a1d3d, #120c1a);
+  border-color: rgba(246, 201, 92, 0.3);
+  color: transparent;
+}
+
+.pair { position: relative; display: flex; align-items: flex-start; }
+.pair__slot {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: default;
+}
+.pair__slot.is-target { cursor: pointer; }
+.pair__slot.is-target .card--table { box-shadow: 0 0 0 2px var(--gold), 0 6px 16px rgba(0, 0, 0, 0.45); }
+.pair__slot.is-selected .card--table { box-shadow: 0 0 0 2px #7b4bff, 0 6px 16px rgba(0, 0, 0, 0.45); }
+
+/* ── рука ──────────────────────────────────────────────────────────── */
+
+.hand {
+  flex: 0 0 auto;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  gap: 6px;
+  min-height: 92px;
+  padding: 4px 2px;
+}
+.hand .card { cursor: pointer; }
+.hand .card.is-playable { box-shadow: 0 0 0 2px rgba(246, 201, 92, 0.75), 0 4px 10px rgba(0, 0, 0, 0.35); }
+.hand .card.is-selected { transform: translateY(-12px); box-shadow: 0 0 0 2px #7b4bff, 0 10px 20px rgba(0, 0, 0, 0.5); }
+.hand .card:active { transform: translateY(-6px); }
+.hand--tight .card { margin-right: -18px; }
+
+/* ── кнопки ходов ──────────────────────────────────────────────────── */
+
+.actions {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 7px;
+}
+.act {
+  height: 46px;
+  border-radius: 13px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
+  font-weight: 800;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.18s ease, opacity 0.18s ease;
+}
+.act:active { transform: scale(0.97); }
+.act:disabled { opacity: 0.34; cursor: default; }
+.act--beat:not(:disabled) {
+  color: #2a1904;
+  border-color: rgba(255, 233, 172, 0.7);
+  background: linear-gradient(180deg, var(--gold-hi), var(--gold) 60%, var(--gold-lo));
+}
+.act--take:not(:disabled) { border-color: rgba(224, 55, 79, 0.45); }
+
+/* ── лобби и приглашение ───────────────────────────────────────────── */
+
+.lobby, .invite {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  padding: 22px;
+  background: rgba(4, 3, 8, 0.78);
+}
+.lobby[hidden], .invite[hidden] { display: none; }
+.lobby__card, .invite__card {
+  width: min(380px, 100%);
+  padding: 26px 22px;
+  border-radius: 24px;
+  border: 1px solid var(--line);
+  background: linear-gradient(180deg, #17101f, #0d0913);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.6);
+  text-align: center;
+}
+.lobby__crown { font-size: 32px; color: var(--gold); }
+.lobby__title {
+  margin: 4px 0 10px;
+  font-size: 24px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  background: linear-gradient(180deg, var(--gold-hi), var(--gold) 60%, var(--gold-lo));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.lobby__lead { margin: 0 0 18px; font-size: 13px; line-height: 1.55; color: var(--text-dim); }
+.lobby__btn, .invite__btn {
+  width: 100%;
+  height: 52px;
+  border: 0;
+  border-radius: 15px;
+  color: #2a1904;
+  font-weight: 800;
+  font-size: 14px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  background: linear-gradient(180deg, var(--gold-hi), var(--gold) 58%, var(--gold-lo));
+  box-shadow: 0 12px 30px rgba(246, 201, 92, 0.25);
+  cursor: pointer;
+}
+.lobby__btn:active, .invite__btn:active { transform: scale(0.98); }
+.lobby__error { margin: 12px 0 0; min-height: 16px; font-size: 12px; color: #ff9aa8; }
+.invite__title { font-size: 15px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--text-dim); }
+.invite__code {
+  margin: 10px 0 8px;
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: 0.28em;
+  text-indent: 0.28em;
+  color: var(--gold-hi);
+}
+.invite__hint { margin: 0 0 16px; font-size: 12px; color: var(--text-dim); line-height: 1.5; }
+.invite__link, .invite__close {
+  margin-top: 12px;
+  width: 100%;
+  height: 42px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+/* ── тосты ─────────────────────────────────────────────────────────── */
+
+.toast {
+  position: fixed;
+  left: 50%;
+  top: calc(var(--safe-top) + 74px);
+  transform: translate(-50%, -12px);
+  z-index: 50;
+  max-width: min(360px, 88vw);
+  padding: 10px 16px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+  color: #2a1904;
+  background: linear-gradient(180deg, var(--gold-hi), var(--gold-lo));
+  box-shadow: 0 12px 30px rgba(246, 201, 92, 0.3);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.22s ease, transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.toast--on { opacity: 1; transform: translate(-50%, 0); }
+
+/* ── адаптив ───────────────────────────────────────────────────────── */
+
+@media (max-height: 680px) {
+  .card { width: 50px; height: 72px; }
+  .card--table { width: 46px; height: 66px; }
+  .card__big { font-size: 22px; }
+  .hand { min-height: 78px; }
+  .act { height: 42px; font-size: 11px; }
+}
+@media (max-height: 580px) {
+  .opponent { padding: 5px 10px; }
+  .hand { min-height: 68px; }
+  .card { width: 44px; height: 64px; }
+  .card--table { width: 40px; height: 58px; }
+}

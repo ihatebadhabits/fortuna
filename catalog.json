@@ -11,6 +11,16 @@
       "accent": "#f6c95c",
       "status": "live",
       "href": "./games/fortuna/"
+    },
+    {
+      "slug": "durak",
+      "title": "Дурак",
+      "tagline": "Карты на двоих",
+      "description": "Переводной дурак, 36 карт. Создай стол и отправь другу ссылку в Telegram.",
+      "emoji": "🃏",
+      "accent": "#e0374f",
+      "status": "live",
+      "href": "./games/durak/"
     }
   ],
   "soon": [
