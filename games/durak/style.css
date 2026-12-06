@@ -236,6 +236,44 @@ body {
   color: rgba(214, 203, 220, 0.8);
 }
 
+/* Раунд, счёт серии и таймер хода — тонкой строкой над статусом. */
+.roundbar {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 30px;
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: rgba(162, 148, 169, 0.75);
+}
+.roundbar b { color: var(--gold-hi); font-weight: 800; }
+.roundbar .roundbar__time.is-hot { color: #ff9aa8; font-weight: 800; }
+
+.again {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+}
+.again[hidden] { display: none; }
+.again__btn {
+  width: 100%;
+  height: 52px;
+  border: 0;
+  border-radius: 15px;
+  color: #2a1904;
+  font-weight: 800;
+  font-size: 14px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  background: linear-gradient(180deg, var(--gold-hi), var(--gold) 58%, var(--gold-lo));
+  box-shadow: 0 12px 30px rgba(246, 201, 92, 0.25);
+  cursor: pointer;
+}
+.again__btn:active { transform: scale(0.98); }
+
 /* ── карты ─────────────────────────────────────────────────────────── */
 
 .card {
@@ -313,6 +351,7 @@ body {
   grid-template-columns: repeat(4, 1fr);
   gap: 7px;
 }
+.actions[hidden] { display: none; }
 .act {
   height: 46px;
   border-radius: 13px;

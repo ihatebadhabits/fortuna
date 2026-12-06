@@ -58,6 +58,7 @@ const App = {
     $('share').addEventListener('click', () => this.share())
     $('copy').addEventListener('click', () => this.copyLink())
     $('inviteClose').addEventListener('click', () => { $('invite').hidden = true })
+    $('again').addEventListener('click', () => this.rematch())
     for (const button of document.querySelectorAll('.act')) {
       button.addEventListener('click', () => this.act(button.dataset.act))
     }
@@ -194,6 +195,8 @@ const App = {
     this.pollTimer = setInterval(() => {
       if (!document.hidden) this.refresh()
     }, 2000)
+    clearInterval(this.tickTimer)
+    this.tickTimer = setInterval(() => this.tick(), 1000)
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) this.refresh()
     })
@@ -256,6 +259,7 @@ const App = {
     this.renderTable(view)
     this.renderHand(view)
     this.renderActions(view)
+    this.renderRoundbar(view)
     this.renderStatus(view)
   },
 
@@ -348,8 +352,54 @@ const App = {
     this.setEnabled('take', Boolean(hints.canTake))
   },
 
+  /** Раунд, счёт серии и живой таймер хода. */
+  renderRoundbar(view) {
+    const bar = $('roundbar')
+    const you = view.series?.you ?? 0
+    const opponent = view.series?.opponent ?? 0
+    const left = Math.max(0, Math.round(((view.deadline ?? 0) - Date.now()) / 1000))
+    const time = view.phase === 'play' ? this.timeText(left) : ''
+    bar.innerHTML = `<span>раунд <b>${view.round ?? 1}</b></span>`
+      + `<span>серия <b>${you}:${opponent}</b></span>`
+      + (time ? `<span class="roundbar__time${left <= 10 ? ' is-hot' : ''}" id="roundTime">${time}</span>` : '')
+  },
+
+  timeText(seconds) {
+    const mm = String(Math.floor(seconds / 60)).padStart(2, '0')
+    const ss = String(seconds % 60).padStart(2, '0')
+    return `⏳ ${mm}:${ss}`
+  },
+
+  /** Тик раз в секунду: перерисовывать всё ради цифры не нужно. */
+  tick() {
+    const view = this.snapshot
+    if (!view || view.phase !== 'play') return
+    const node = document.getElementById('roundTime')
+    if (!node) return
+    const left = Math.max(0, Math.round(((view.deadline ?? 0) - Date.now()) / 1000))
+    node.textContent = this.timeText(left)
+    node.classList.toggle('is-hot', left <= 10)
+  },
+
+  /** Ещё партия в том же столе: счёт серии ведёт сервер. */
+  async rematch() {
+    $('again').disabled = true
+    try {
+      const data = await this.api('rematch', { room: this.room })
+      this.adopt(data.view)
+      this.startPolling()
+    } catch (error) {
+      this.toast(error.message)
+    } finally {
+      $('again').disabled = false
+    }
+  },
+
   renderStatus(view) {
-    if (view.phase === 'over') {
+    const over = view.phase === 'over'
+    $('againBox').hidden = !over
+    $('actions').hidden = over
+    if (over) {
       const text = view.loser === 'draw'
         ? 'Ничья — оба вышли'
         : view.loser === view.you ? 'Ты дурак 🃏' : 'Соперник дурак 🎉'
