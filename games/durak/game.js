@@ -25,6 +25,67 @@ const isRed = (card) => card.s === 1 || card.s === 2
 const cardText = (card) => `${RANK_LABEL[card.r]}${SUITS[card.s]}`
 const key = (card) => (card ? `${card.r}:${card.s}` : '')
 const randomSeed = () => Math.floor(Math.random() * 0x7fffffff)
+
+/* ── звук и тактильная отдача ───────────────────────────────────────── */
+
+/**
+ * Звук синтезируем на WebAudio: никаких файлов, ничего не грузится по сети.
+ * Контекст создаётся только после первого касания — этого требует iOS.
+ */
+const Sound = {
+  ctx: null,
+  enabled: true,
+
+  init() {
+    if (this.ctx) return
+    const Ctx = window.AudioContext || window.webkitAudioContext
+    if (!Ctx) return
+    this.ctx = new Ctx({ latencyHint: 'interactive' })
+  },
+
+  resume() {
+    this.init()
+    if (this.ctx?.state === 'suspended') this.ctx.resume().catch(() => {})
+  },
+
+  blip(freq, duration = 0.06, type = 'triangle', gain = 0.18) {
+    if (!this.enabled) return
+    this.init()
+    if (!this.ctx) return
+    const t = this.ctx.currentTime
+    const osc = this.ctx.createOscillator()
+    const env = this.ctx.createGain()
+    osc.type = type
+    osc.frequency.setValueAtTime(freq, t)
+    env.gain.setValueAtTime(0.0001, t)
+    env.gain.linearRampToValueAtTime(gain, t + 0.006)
+    env.gain.exponentialRampToValueAtTime(0.0001, t + duration)
+    osc.connect(env).connect(this.ctx.destination)
+    osc.start(t)
+    osc.stop(t + duration + 0.02)
+  },
+
+  card() { this.blip(320, 0.05, 'triangle', 0.14) },
+  beat() { this.blip(520, 0.07, 'square', 0.12) },
+  take() { this.blip(150, 0.16, 'sawtooth', 0.16) },
+  win() {
+    ;[523, 659, 784].forEach((freq, index) => {
+      setTimeout(() => this.blip(freq, 0.2, 'triangle', 0.2), index * 90)
+    })
+  },
+  lose() {
+    this.blip(220, 0.2, 'sine', 0.18)
+    setTimeout(() => this.blip(150, 0.3, 'sine', 0.16), 120)
+  },
+}
+
+const haptic = {
+  tap() { try { tg?.HapticFeedback?.impactOccurred('light') } catch { /* старые клиенты */ } },
+  kick() { try { tg?.HapticFeedback?.impactOccurred('heavy') } catch { /* старые клиенты */ } },
+  win() { try { tg?.HapticFeedback?.notificationOccurred('success') } catch { /* старые клиенты */ } },
+  lose() { try { tg?.HapticFeedback?.notificationOccurred('error') } catch { /* старые клиенты */ } },
+}
+
 const App = {
   room: '',
   seat: 0,
@@ -59,6 +120,10 @@ const App = {
     $('copy').addEventListener('click', () => this.copyLink())
     $('inviteClose').addEventListener('click', () => { $('invite').hidden = true })
     $('again').addEventListener('click', () => this.rematch())
+    this.sound = localStorage.getItem('durak.sound') !== '0'
+    Sound.enabled = this.sound
+    $('soundIcon').textContent = this.sound ? '🔊' : '🔇'
+    $('sound').addEventListener('click', () => this.toggleSound())
     for (const button of document.querySelectorAll('.act')) {
       button.addEventListener('click', () => this.act(button.dataset.act))
     }
@@ -214,23 +279,42 @@ const App = {
   },
 
   adopt(view) {
+    const wasOver = this.snapshot?.phase === 'over'
     this.snapshot = view
     this.seat = view.seat
     this.online = view.players > 1
     this.selected = null
     this.target = null
+    if (!wasOver && view.phase === 'over') {
+      if (view.loser === view.you) { Sound.lose(); haptic.lose() } else { Sound.win(); haptic.win() }
+    }
     this.render()
+  },
+
+  toggleSound() {
+    this.sound = !this.sound
+    Sound.enabled = this.sound
+    localStorage.setItem('durak.sound', this.sound ? '1' : '0')
+    $('soundIcon').textContent = this.sound ? '🔊' : '🔇'
+    Sound.resume()
+    Sound.blip(880, 0.08, 'triangle', 0.2)
+    haptic.tap()
   },
 
   /** Ход: проверяет сервер, ответ — новый вид. */
   async submit(action) {
     if (!this.snapshot || this.snapshot.phase !== 'play') return false
+    Sound.resume()
     try {
       const data = await this.api('act', { room: this.room, action })
+      if (action.type === 'take') { Sound.take(); haptic.kick() }
+      else if (action.type === 'beat') { Sound.beat(); haptic.tap() }
+      else { Sound.card(); haptic.tap() }
       this.adopt(data.view)
       return true
     } catch (error) {
       this.toast(error.message)
+      haptic.kick()
       if (error.status === 409) this.refresh()
       return false
     }

@@ -112,6 +112,19 @@ body {
   white-space: nowrap;
 }
 .hud__trump { display: flex; align-items: center; gap: 6px; }
+.hud__sound {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text);
+  font-size: 14px;
+  cursor: pointer;
+}
+.hud__sound:active { transform: scale(0.92); }
 .hud__trumpLabel {
   font-size: 9px;
   letter-spacing: 0.14em;
