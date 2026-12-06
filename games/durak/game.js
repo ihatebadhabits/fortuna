@@ -131,6 +131,7 @@ const App = {
     // В Telegram initData подписан ботом; вне Telegram вход запрещён.
     // window.__durakInitData — только для тестов: подпись генерирует сервер.
     this.initData = window.__durakInitData || tg?.initData || ''
+    if (this.initData) this.loadStats()
 
     const params = new URLSearchParams(location.search)
     const room = (params.get('room') ?? '').toLowerCase().replace(/[^a-z0-9]/g, '')
@@ -309,6 +310,7 @@ const App = {
     this.target = null
     if (!wasOver && view.phase === 'over') {
       if (view.loser === view.you) { Sound.lose(); haptic.lose() } else { Sound.win(); haptic.win() }
+      this.loadStats()
     }
     this.render()
   },
@@ -458,15 +460,27 @@ const App = {
     this.setEnabled('take', Boolean(hints.canTake))
   },
 
-  /** Раунд, счёт серии и живой таймер хода. */
+  /** Рейтинг и счёт побед — из статистики на сервере. */
+  async loadStats() {
+    if (!this.initData) return
+    try {
+      const data = await this.api('stats')
+      this.stats = data.me
+      if (this.snapshot) this.renderRoundbar(this.snapshot)
+    } catch { /* не критично */ }
+  },
+
+  /** Раунд, счёт серии, рейтинг и живой таймер хода. */
   renderRoundbar(view) {
     const bar = $('roundbar')
     const you = view.series?.you ?? 0
     const opponent = view.series?.opponent ?? 0
     const left = Math.max(0, Math.round(((view.deadline ?? 0) - Date.now()) / 1000))
     const time = view.phase === 'play' ? this.timeText(left) : ''
+    const rating = this.stats?.rating
     bar.innerHTML = `<span>раунд <b>${view.round ?? 1}</b></span>`
       + `<span>серия <b>${you}:${opponent}</b></span>`
+      + (rating ? `<span>рейтинг <b>${rating}</b></span>` : '')
       + (time ? `<span class="roundbar__time${left <= 10 ? ' is-hot' : ''}" id="roundTime">${time}</span>` : '')
   },
 
