@@ -739,9 +739,12 @@ const App = {
       this.setStatus(view.table.length === 0 ? 'Твой ход: подкинь карту' : 'Подкинь ещё или жми «Бито»')
       return
     }
-    // За столом на троих и больше остальные просто ждут своей очереди.
-    if ((view.players ?? 2) > 2 && view.defender !== view.you) {
-      this.setStatus(`Ходит игрок ${view.attacker + 1}`)
+    // За столом на троих и больше свободный игрок может подкинуть карту.
+    if ((view.players ?? 2) > 2 && view.defender !== view.you && view.attacker !== view.you) {
+      const hints = viewHints(view)
+      this.setStatus(hints.attack.length > 0
+        ? 'Можешь подкинуть карту'
+        : `Ходит игрок ${view.attacker + 1}`)
       return
     }
     const hints = viewHints(view)
@@ -846,12 +849,10 @@ const App = {
   async pickCard(card) {
     const view = this.view()
     if (!view || view.phase !== 'play') return
-    // В игре на троих и больше трогать карты может только пара «атакующий—защитник».
-    if ((view.players ?? 2) > 2 && view.attacker !== view.you && view.defender !== view.you) return
     const hints = viewHints(view)
 
-    // Атакующему достаточно тапа по карте: подкидывание — самый частый ход.
-    if (view.attacker === view.you && hints.attack.some((item) => sameCard(item, card))) {
+    // Подкинуть может любой, кроме защищающегося, — и соседи тоже.
+    if (hints.attack.some((item) => sameCard(item, card))) {
       const done = await this.submit({ type: 'attack', card })
       if (done) {
         this.selected = null

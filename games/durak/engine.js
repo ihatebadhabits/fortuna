@@ -224,13 +224,16 @@ const handIndex = (state, seat, card) => state.hands[seat].findIndex((item) => s
 
 /** Карты, которыми можно атаковать (подкинуть). */
 export function attackable(state, seat) {
-  if (state.phase !== 'play' || seat !== state.attacker) return [];
+  if (state.phase !== 'play') return [];
   const defender = defenderOf(state);
+  // Защищающийся не подкидывает. Первую карту отбоя кладёт только атакующий,
+  // дальше — он же и соседи («подкидывают все, кроме защищающегося»).
+  if (seat === defender || !isActive(state, seat)) return [];
   if (state.hands[defender].length === 0 && state.deck.length === 0) return [];
   if (state.table.length >= tableLimit(state)) return [];
   // Больше карт, чем у защищающегося на руках, подкинуть нельзя.
   if (state.table.length >= state.hands[defender].length) return [];
-  if (state.table.length === 0) return state.hands[seat].slice();
+  if (state.table.length === 0) return seat === state.attacker ? state.hands[seat].slice() : [];
   const ranks = new Set(state.table.flatMap((slot) => [slot.a?.r, slot.d?.r]).filter(Boolean));
   return state.hands[seat].filter((card) => ranks.has(card.r));
 }
@@ -285,7 +288,7 @@ export function applyAction(state, seat, action) {
   const type = action?.type;
 
   if (type === 'attack') {
-    if (seat !== next.attacker) throw new RuleError('Сейчас атакует соперник');
+    if (seat === defenderOf(next)) throw new RuleError('Защищающийся не подкидывает');
     const card = action.card;
     if (handIndex(next, seat, card) === -1) throw new RuleError('Такой карты нет на руке');
     if (!attackable(next, seat).some((item) => sameCard(item, card))) {
@@ -403,8 +406,13 @@ export function viewHints(view) {
 
   const beat = table.map((slot) => (slot?.d ? [] : hand.filter((card) => beats(card, slot.a, view.trump))));
 
-  if (isAttacker) {
-    const allowed = table.length < limit && table.length < view.opponentCount;
+  // Подкидывать может любой, кроме защищающегося; первую карту отбоя — только
+  // атакующий (см. attackable в движке).
+  const isDefender = you === view.defender;
+  if (!isDefender) {
+    const allowed = table.length === 0
+      ? you === view.attacker
+      : table.length < limit && table.length < view.opponentCount;
     let attack = [];
     if (allowed) {
       if (table.length === 0) attack = hand.slice();
@@ -417,14 +425,15 @@ export function viewHints(view) {
       attack,
       transfer: [],
       beat,
-      canPass: table.length > 0 && table.every((slot) => Boolean(slot?.d)),
+      canPass: you === view.attacker && table.length > 0 && table.every((slot) => Boolean(slot?.d)),
       canTake: false,
     };
   }
 
   const unbeaten = table.filter((slot) => !slot?.d);
   let transfer = [];
-  if (view.boutNo > 1 && unbeaten.length === table.length && table.length > 0 && table.length < limit) {
+  // Перевод — правило игры вдвоём; на троих и больше его нет.
+  if ((view.players ?? 2) === 2 && view.boutNo > 1 && unbeaten.length === table.length && table.length > 0 && table.length < limit) {
     const rank = table[0]?.a?.r;
     if (table.every((slot) => slot?.a?.r === rank)) {
       transfer = hand.filter((card) => card.r === rank);
