@@ -35,6 +35,7 @@
         <span class="opponent__name" id="oppName">Соперник</span>
         <span class="opponent__count"><b id="oppCount">6</b> карт</span>
       </div>
+      <div class="opp-list" id="oppList" hidden></div>
       <span class="opponent__dot" id="oppDot" title="Соперник в сети"></span>
     </section>
 
@@ -71,6 +72,13 @@
       <div class="lobby__deck" role="group" aria-label="Размер колоды">
         <button class="deck-btn" data-deck="36" type="button">36 карт</button>
         <button class="deck-btn" data-deck="52" type="button">52 карты</button>
+      </div>
+      <div class="lobby__players" role="group" aria-label="Сколько игроков">
+        <button class="deck-btn" data-players="2" type="button">2</button>
+        <button class="deck-btn" data-players="3" type="button">3</button>
+        <button class="deck-btn" data-players="4" type="button">4</button>
+        <button class="deck-btn" data-players="5" type="button">5</button>
+        <button class="deck-btn" data-players="6" type="button">6</button>
       </div>
       <button class="lobby__btn lobby__btn--ghost" id="find" type="button">Найти соперника</button>
       <button class="lobby__btn lobby__btn--ghost" id="hotseat" type="button">Вдвоём за одним телефоном</button>

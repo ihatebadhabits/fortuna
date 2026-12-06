@@ -169,6 +169,35 @@ body {
 .opponent__info { display: flex; flex-direction: column; gap: 1px; margin-left: 8px; }
 .opponent__name { font-size: 12px; color: var(--text-dim); }
 .opponent__count { font-size: 13px; font-weight: 700; }
+/* Сколько игроков за столом: 2–6. */
+.lobby__players {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+  margin: 7px 0 2px;
+}
+
+/* Несколько соперников: компактные чипы с числом карт. */
+.opp-list {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-left: auto;
+  margin-right: 6px;
+}
+.opp-list[hidden] { display: none; }
+.opp-chip {
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+.opp-chip.is-defender { color: var(--gold-hi); border-color: rgba(246, 201, 92, 0.55); }
+.opp-chip.is-out { opacity: 0.35; text-decoration: line-through; }
 .opponent__dot {
   margin-left: auto;
   width: 8px;

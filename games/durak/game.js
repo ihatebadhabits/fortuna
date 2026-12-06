@@ -139,7 +139,7 @@ const App = {
     $('sound').addEventListener('click', () => this.toggleSound())
 
     this.deckSize = Number(localStorage.getItem('durak.deck')) === 52 ? 52 : 36
-    for (const button of document.querySelectorAll('.deck-btn')) {
+    for (const button of document.querySelectorAll('.deck-btn[data-deck]')) {
       button.addEventListener('click', () => {
         this.deckSize = Number(button.dataset.deck) === 52 ? 52 : 36
         localStorage.setItem('durak.deck', String(this.deckSize))
@@ -147,6 +147,15 @@ const App = {
       })
     }
     this.renderDeckChoice()
+    this.playersCount = Number(localStorage.getItem('durak.players')) || 2
+    for (const button of document.querySelectorAll('[data-players]')) {
+      button.addEventListener('click', () => {
+        this.playersCount = Number(button.dataset.players) || 2
+        localStorage.setItem('durak.players', String(this.playersCount))
+        this.renderPlayersChoice()
+      })
+    }
+    this.renderPlayersChoice()
     for (const button of document.querySelectorAll('.act')) {
       button.addEventListener('click', () => this.act(button.dataset.act))
     }
@@ -176,8 +185,15 @@ const App = {
 
   /** Подсветить выбранную колоду: 36 или 52 карты. */
   renderDeckChoice() {
-    for (const button of document.querySelectorAll('.deck-btn')) {
+    for (const button of document.querySelectorAll('.deck-btn[data-deck]')) {
       button.setAttribute('aria-pressed', String(Number(button.dataset.deck) === this.deckSize))
+    }
+  },
+
+  /** Подсветить число игроков за столом. */
+  renderPlayersChoice() {
+    for (const button of document.querySelectorAll('[data-players]')) {
+      button.setAttribute('aria-pressed', String(Number(button.dataset.players) === this.playersCount))
     }
   },
 
@@ -243,7 +259,7 @@ const App = {
     $('lobbyError').textContent = ''
     $('create').disabled = true
     try {
-      const data = await this.api('create', { seed: randomSeed(), deckSize: this.deckSize })
+      const data = await this.api('create', { seed: randomSeed(), deckSize: this.deckSize, players: this.playersCount })
       this.room = data.roomId
       this.seat = data.seat
       const url = new URL(location.href)
@@ -533,6 +549,28 @@ const App = {
     const shown = Math.min(view.opponentCount, 8)
     for (let i = 0; i < shown; i++) strip.appendChild(document.createElement('i'))
     $('oppDot').classList.toggle('is-online', this.online)
+
+    // Больше двух игроков — показываем чипы всех соперников с числом карт.
+    const list = $('oppList')
+    const players = view.players ?? 2
+    if (players > 2) {
+      list.hidden = false
+      list.innerHTML = ''
+      const active = view.active ?? []
+      ;(view.opponents ?? []).forEach((count, seat) => {
+        if (count === null || count === undefined || seat === view.you) return
+        const chip = document.createElement('span')
+        chip.className = 'opp-chip'
+        if (seat === view.defender) chip.classList.add('is-defender')
+        if (!active.includes(seat)) chip.classList.add('is-out')
+        chip.textContent = `И${seat + 1}: ${count}`
+        list.append(chip)
+      })
+      $('oppName').textContent = `Игроков: ${players}`
+    } else {
+      list.hidden = true
+      $('oppName').textContent = 'Соперник'
+    }
   },
 
   cardNode(card, extra = '') {
@@ -701,6 +739,11 @@ const App = {
       this.setStatus(view.table.length === 0 ? 'Твой ход: подкинь карту' : 'Подкинь ещё или жми «Бито»')
       return
     }
+    // За столом на троих и больше остальные просто ждут своей очереди.
+    if ((view.players ?? 2) > 2 && view.defender !== view.you) {
+      this.setStatus(`Ходит игрок ${view.attacker + 1}`)
+      return
+    }
     const hints = viewHints(view)
     const helpless = view.table.length > 0 && hints.beat.every((cards) => cards.length === 0)
     this.setStatus(helpless ? 'Нечем бить — бери карты' : view.table.length === 0 ? 'Соперник ходит…' : 'Отбивайся или бери карты')
@@ -803,6 +846,8 @@ const App = {
   async pickCard(card) {
     const view = this.view()
     if (!view || view.phase !== 'play') return
+    // В игре на троих и больше трогать карты может только пара «атакующий—защитник».
+    if ((view.players ?? 2) > 2 && view.attacker !== view.you && view.defender !== view.you) return
     const hints = viewHints(view)
 
     // Атакующему достаточно тапа по карте: подкидывание — самый частый ход.

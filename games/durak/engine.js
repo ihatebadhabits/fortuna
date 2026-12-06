@@ -101,9 +101,36 @@ function draw(state, seat, count) {
 }
 
 function refill(state) {
-  const defender = 1 - state.attacker;
-  draw(state, state.attacker, HAND_SIZE - state.hands[state.attacker].length);
-  draw(state, defender, HAND_SIZE - state.hands[defender].length);
+  // Добираем по кругу от атакующего: он первый, дальше против часовой стрелки.
+  const count = state.hands.length;
+  for (let step = 0; step < count; step++) {
+    const seat = (state.attacker + step) % count;
+    if (!isActive(state, seat)) continue;
+    draw(state, seat, HAND_SIZE - state.hands[seat].length);
+  }
+}
+
+/** Игроки, которые ещё в игре: по умолчанию — все места. */
+function activeSeats(state) {
+  return state.active ?? state.hands.map((_, seat) => seat);
+}
+
+function isActive(state, seat) {
+  return activeSeats(state).includes(seat);
+}
+
+/** Следующее место по кругу, пропуская выбывших. */
+function nextActive(state, from) {
+  const count = state.hands.length;
+  for (let step = 1; step <= count; step++) {
+    const seat = (from + step) % count;
+    if (isActive(state, seat)) return seat;
+  }
+  return from;
+}
+
+function defenderOf(state) {
+  return nextActive(state, state.attacker);
 }
 
 function tableLimit(state) {
@@ -131,13 +158,15 @@ function firstAttacker(hands, trump) {
  * Возвращает состояние, готовое к ходу: `attacker` уже определён.
  */
 export function createGame({ seed = Date.now(), players = 2, deckSize = 36 } = {}) {
-  if (players !== 2) throw new RuleError('Пока поддерживается только игра вдвоём');
+  if (!Number.isInteger(players) || players < 2 || players > 6) {
+    throw new RuleError('Играют от 2 до 6 человек');
+  }
   if (!DECK_SIZES.includes(deckSize)) throw new RuleError('Колода бывает на 36 или 52 карты');
   const rng = makeRng(seed);
   const deck = shuffle(makeDeck(deckSize), rng);
-  const hands = [[], []];
+  const hands = Array.from({ length: players }, () => []);
   for (let i = 0; i < HAND_SIZE; i++) {
-    for (let seat = 0; seat < 2; seat++) hands[seat].push(deck.pop());
+    for (let seat = 0; seat < players; seat++) hands[seat].push(deck.pop());
   }
   const trumpCard = deck[deck.length - 1] ?? null;
   const state = {
@@ -147,8 +176,8 @@ export function createGame({ seed = Date.now(), players = 2, deckSize = 36 } = {
     deck,
     trump: trumpCard ? trumpCard.s : 0,
     trumpCard,
-    deckSize,
     hands,
+    active: Array.from({ length: players }, (_, seat) => seat),
     table: [],
     attacker: 0,
     boutNo: 1,
@@ -163,19 +192,24 @@ export function createGame({ seed = Date.now(), players = 2, deckSize = 36 } = {
 
 /** Копия состояния с точки зрения игрока: чужие карты — только количество. */
 export function viewFor(state, seat) {
-  if (seat !== 0 && seat !== 1) throw new RuleError('Нет такого места за столом');
+  if (!Number.isInteger(seat) || seat < 0 || seat >= state.hands.length) {
+    throw new RuleError('Нет такого места за столом');
+  }
   return {
     v: state.v,
     you: seat,
+    players: state.hands.length,
+    active: activeSeats(state),
     hand: state.hands[seat],
-    opponentCount: state.hands[1 - seat].length,
+    opponentCount: state.hands[defenderOf(state)].length,
+    opponents: state.hands.map((hand, index) => (index === seat ? null : hand.length)),
     deckCount: state.deck.length,
     deckSize: state.deckSize ?? 36,
     trump: state.trump,
     trumpCard: state.trumpCard,
     table: state.table,
     attacker: state.attacker,
-    defender: 1 - state.attacker,
+    defender: defenderOf(state),
     boutNo: state.boutNo,
     phase: state.phase,
     loser: state.loser,
@@ -191,7 +225,7 @@ const handIndex = (state, seat, card) => state.hands[seat].findIndex((item) => s
 /** Карты, которыми можно атаковать (подкинуть). */
 export function attackable(state, seat) {
   if (state.phase !== 'play' || seat !== state.attacker) return [];
-  const defender = 1 - state.attacker;
+  const defender = defenderOf(state);
   if (state.hands[defender].length === 0 && state.deck.length === 0) return [];
   if (state.table.length >= tableLimit(state)) return [];
   // Больше карт, чем у защищающегося на руках, подкинуть нельзя.
@@ -204,13 +238,15 @@ export function attackable(state, seat) {
 /** Чем можно отбить конкретную карту стола. */
 export function beatable(state, seat, slotIndex) {
   const slot = state.table[slotIndex];
-  if (state.phase !== 'play' || seat !== 1 - state.attacker || !slot || slot.d) return [];
+  if (state.phase !== 'play' || seat !== defenderOf(state) || !slot || slot.d) return [];
   return state.hands[seat].filter((card) => beats(card, slot.a, state.trump));
 }
 
 /** Можно ли перевести: все карты стола одного достоинства и некрытые. */
 export function transferable(state, seat) {
-  if (state.phase !== 'play' || seat !== 1 - state.attacker) return [];
+  if (state.phase !== 'play' || seat !== defenderOf(state)) return [];
+  // Перевод — правило игры вдвоём; за столом на троих и больше его нет.
+  if (state.hands.length > 2) return [];
   if (state.boutNo === 1) return [];
   if (state.table.length === 0) return [];
   if (state.table.some((slot) => slot.d)) return [];
@@ -233,7 +269,7 @@ export function canPass(state, seat) {
 /** Можно ли взять карты со стола. */
 export function canTake(state, seat) {
   return state.phase === 'play'
-    && seat === 1 - state.attacker
+    && seat === defenderOf(state)
     && state.table.length > 0;
 }
 
@@ -262,7 +298,7 @@ export function applyAction(state, seat, action) {
   }
 
   if (type === 'beat') {
-    if (seat !== 1 - next.attacker) throw new RuleError('Сейчас отбивается соперник');
+    if (seat !== defenderOf(next)) throw new RuleError('Сейчас отбивается соперник');
     const slot = next.table[action.slot];
     if (!slot) throw new RuleError('Нет такой карты на столе');
     if (slot.d) throw new RuleError('Эта карта уже отбита');
@@ -276,7 +312,7 @@ export function applyAction(state, seat, action) {
   }
 
   if (type === 'transfer') {
-    if (seat !== 1 - next.attacker) throw new RuleError('Переводить может только защищающийся');
+    if (seat !== defenderOf(next)) throw new RuleError('Переводить может только защищающийся');
     const card = action.card;
     if (handIndex(next, seat, card) === -1) throw new RuleError('Такой карты нет на руке');
     if (!transferable(next, seat).some((item) => sameCard(item, card))) {
@@ -292,14 +328,13 @@ export function applyAction(state, seat, action) {
 
   if (type === 'pass') {
     if (!canPass(next, seat)) throw new RuleError('Отбой ещё не закрыт');
-    const cards = next.table.flatMap((slot) => [slot.a, slot.d]).filter(Boolean);
     next.log.push({ t: 'pass', seat, cards: next.table.length });
     next.table = [];
     next.boutNo += 1;
     // Защита удалась — он и атакует следующим.
-    next.attacker = 1 - next.attacker;
+    next.attacker = defenderOf(next);
     refill(next);
-    return finishIfOver(next);
+    return settle(next);
   }
 
   if (type === 'take') {
@@ -311,25 +346,33 @@ export function applyAction(state, seat, action) {
     next.boutNo += 1;
     // Взял — атакует тот же игрок.
     refill(next);
-    return finishIfOver(next);
+    return settle(next);
   }
 
   throw new RuleError('Неизвестный ход');
 }
 
-/** Конец игры: колода пуста и у кого-то не осталось карт. */
-function finishIfOver(state) {
+/**
+ * После отбоя убираем игроков без карт (колода уже пуста) и смотрим, не
+ * закончилась ли партия: дурак — последний, у кого остались карты.
+ */
+function settle(state) {
   if (state.deck.length > 0) return state;
-  const empty = [0, 1].filter((seat) => state.hands[seat].length === 0);
-  if (empty.length === 0) return state;
-  state.phase = 'over';
-  if (empty.length === 2) {
-    state.loser = 'draw';
-    state.log.push({ t: 'over', loser: 'draw' });
-  } else {
-    state.loser = 1 - empty[0];
-    state.log.push({ t: 'over', loser: state.loser });
+
+  state.active = activeSeats(state).filter((seat) => state.hands[seat].length > 0);
+  // Атакующий мог выйти из игры — передаём ход следующему живому.
+  if (state.active.length > 0 && !state.active.includes(state.attacker)) {
+    state.attacker = nextActive(state, state.attacker);
   }
+  if (state.active.length > 1) return state;
+
+  state.phase = 'over';
+  if (state.active.length === 0) {
+    state.loser = 'draw';
+  } else {
+    state.loser = state.active[0];
+  }
+  state.log.push({ t: 'over', loser: state.loser });
   return state;
 }
 
