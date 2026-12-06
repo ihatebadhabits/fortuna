@@ -236,23 +236,43 @@ const App = {
       error.status = 401
       throw error
     }
-    const response = await fetch(`${SUPABASE_URL}/functions/v1/durak`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        apikey: SUPABASE_ANON,
-        authorization: `Bearer ${SUPABASE_ANON}`,
-      },
-      body: JSON.stringify({ op, initData: this.initData, ...payload }),
-    })
-    let data = {}
-    try { data = await response.json() } catch { /* пустой ответ */ }
-    if (!response.ok) {
-      const error = new Error(data.error || `Сервер ответил ${response.status}`)
-      error.status = response.status
-      throw error
+    // Шлюз изредка отдаёт 200 с пустым телом (видели на быстрых сериях ходов):
+    // один повтор лечит это без участия игрока.
+    let lastError = null
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const response = await fetch(`${SUPABASE_URL}/functions/v1/durak`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            apikey: SUPABASE_ANON,
+            authorization: `Bearer ${SUPABASE_ANON}`,
+          },
+          body: JSON.stringify({ op, initData: this.initData, ...payload }),
+        })
+        const text = await response.text()
+        let data = null
+        try { data = text === '' ? null : JSON.parse(text) } catch { data = null }
+
+        if (response.ok && data === null) {
+          lastError = new Error('Пустой ответ сервера, пробую ещё раз')
+          lastError.status = 0
+          await this.sleep(250)
+          continue
+        }
+        if (!response.ok) {
+          const error = new Error(data?.error || `Сервер ответил ${response.status}`)
+          error.status = response.status
+          throw error
+        }
+        return data
+      } catch (error) {
+        lastError = error
+        if (error.status && error.status >= 400) throw error
+        await this.sleep(250)
+      }
     }
-    return data
+    throw lastError ?? new Error('Сервер недоступен')
   },
 
   /**
