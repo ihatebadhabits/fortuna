@@ -23,8 +23,12 @@ const tg = window.Telegram?.WebApp
 const startParam = (() => {
   try { return String(tg?.initDataUnsafe?.start_param ?? '') } catch { return '' }
 })()
-if (startParam.startsWith('durak_')) {
-  const room = startParam.slice('durak_'.length).replace(/[^a-z0-9]/gi, '').toLowerCase()
+// Запасной путь: параметр можно передать и в адресе (?startapp=durak_…) —
+// так ссылку проще проверить в браузере и она переживает потерю start_param.
+const queryParam = new URLSearchParams(location.search).get('startapp') ?? ''
+const deepLink = startParam || queryParam
+if (deepLink.startsWith('durak_')) {
+  const room = deepLink.slice('durak_'.length).replace(/[^a-z0-9]/gi, '').toLowerCase()
   if (room.length >= 4) location.replace(`./games/durak/?room=${room}`)
 }
 
